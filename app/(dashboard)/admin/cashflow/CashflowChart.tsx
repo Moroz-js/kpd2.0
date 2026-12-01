@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import Link from "next/link";
 import useSWR from "swr";
 import {
   Bar,
@@ -155,7 +156,15 @@ function WeekProjectComparison({ week, seriesA, seriesB, onClose }: {
                   return (
                     <tr key={id} className={decreased ? "border-b bg-red-50 text-red-800" : "border-b"}>
                       <th scope="row" className="px-2 py-2 text-left font-medium">
-                        {name}{decreased && <span className="sr-only"> · кэшфлоу снизился</span>}
+                        <Link
+                          href={`/admin/projects/${id}`}
+                          prefetch={false}
+                          onNavigate={onClose}
+                          className="underline underline-offset-2 hover:text-blue-700"
+                        >
+                          {name}
+                        </Link>
+                        {decreased && <span className="sr-only"> · кэшфлоу снизился</span>}
                       </th>
                       <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{a == null ? "—" : projectAmount.format(a)}</td>
                       <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{b == null ? "—" : projectAmount.format(b)}</td>
