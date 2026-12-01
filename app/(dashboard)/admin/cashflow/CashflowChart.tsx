@@ -157,7 +157,10 @@ function WeekProjectComparison({ week, seriesA, seriesB, onClose }: {
                     <tr key={id} className={decreased ? "border-b bg-red-50 text-red-800" : "border-b"}>
                       <th scope="row" className="px-2 py-2 text-left font-medium">
                         <Link
-                          href={`/admin/projects/${id}`}
+                          href={{
+                            pathname: `/admin/projects/${id}`,
+                            query: { compare: "1", snapshotA: seriesA.source.id, snapshotB: seriesB.source.id },
+                          }}
                           prefetch={false}
                           onNavigate={onClose}
                           className="underline underline-offset-2 hover:text-blue-700"
