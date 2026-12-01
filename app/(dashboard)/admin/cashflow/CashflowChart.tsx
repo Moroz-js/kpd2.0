@@ -21,6 +21,7 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useComparison } from "@/components/ComparisonProvider";
 import { ALL_PROJECTS, cashflowChartRequest, isCashflowId, type CashflowView } from "./cashflow-view";
 import { fetchCashflowJson } from "./cashflow-fetch";
+import { formatMoneyWhole } from "@/lib/format";
 import { isoWeekStart, toLocalDateString } from "@/lib/iso-weeks";
 import { snapshotLabel, type SnapshotOption } from "@/lib/snapshots/labels";
 
@@ -29,6 +30,7 @@ type ProjectRow = {
   id: string;
   name: string;
   cashflow: number[];
+  dashboardCashflow: number[];
   budgetCashflow?: number[];
 };
 type Props = {
@@ -49,7 +51,6 @@ type ChartSeries = {
 type ChartResponse = { seriesA: ChartSeries; seriesB: ChartSeries | null };
 
 const COLORS = { dp: "#2563eb", budget: "#d97706" } as const;
-const projectAmount = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 });
 
 function fmt(value: number) {
   const rounded = Math.round(value);
@@ -113,7 +114,7 @@ function WeekProjectComparison({ week, seriesA, seriesB, onClose }: {
 }) {
   function projectValues(series: ChartSeries) {
     const index = series.data.weeks.findIndex((item) => item.year === week.year && item.week === week.week);
-    return new Map(series.data.projects.map((project) => [project.id, chartNumber(project.cashflow[index])]));
+    return new Map(series.data.projects.map((project) => [project.id, chartNumber(project.dashboardCashflow[index])]));
   }
 
   function dateLabel(series: ChartSeries) {
@@ -136,7 +137,7 @@ function WeekProjectComparison({ week, seriesA, seriesB, onClose }: {
       <DialogContent className="max-w-2xl">
         <DialogHeader className="pr-8">
           <DialogTitle>Кэшфлоу по проектам · неделя {week.week}, {week.year}</DialogTitle>
-          <DialogDescription>Баланс из ДП на конец недели. Красным отмечено снижение кэшфлоу.</DialogDescription>
+          <DialogDescription>«Кэшфлоу (нараст.)» из карточки проекта. Красным отмечено снижение.</DialogDescription>
         </DialogHeader>
         {projects.length ? (
           <div className="max-h-[65vh] overflow-auto">
@@ -169,8 +170,8 @@ function WeekProjectComparison({ week, seriesA, seriesB, onClose }: {
                         </Link>
                         {decreased && <span className="sr-only"> · кэшфлоу снизился</span>}
                       </th>
-                      <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{a == null ? "—" : projectAmount.format(a)}</td>
-                      <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{b == null ? "—" : projectAmount.format(b)}</td>
+                      <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{a == null || a === 0 ? "—" : formatMoneyWhole(a)}</td>
+                      <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{b == null || b === 0 ? "—" : formatMoneyWhole(b)}</td>
                     </tr>
                   );
                 })}

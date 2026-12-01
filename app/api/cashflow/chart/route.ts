@@ -3,7 +3,8 @@ import { getSessionUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/permissions";
 import { projectCashflowYears } from "@/lib/snapshots/cashflow-projection.mjs";
 import { resolveDataSource, SnapshotSourceError } from "@/lib/snapshots/data-source";
-import { SECTION_MODELS } from "@/lib/snapshots/schema";
+import { buildProjectCashflow, projectChargeWeek } from "@/lib/project-cashflow";
+import { SECTION_MODELS, type SnapshotRecord } from "@/lib/snapshots/schema";
 import {
   isWeekInRange,
   MAX_CASHFLOW_RANGE_MONTHS,
@@ -19,6 +20,30 @@ type ProjectionProject = {
   id: string; name: string; type: string;
   charges: number[]; plan: number[]; iw: number[]; cashflow: number[]; budgetCashflow: number[];
 };
+
+function projectWeekAmounts(tables: Record<string, SnapshotRecord[]>) {
+  const orderProjects = new Map(tables.Order.map((order) => [order.id, order.projectId]));
+  const openings = new Map(tables.Project.map((project) => [project.id, Number(project.cashflowInitial ?? 0)]));
+  const income = new Map<string, number>();
+  const plan = new Map<string, number>();
+  const key = (id: unknown, year: unknown, week: unknown) => `${id}:${year}:${week}`;
+  for (const charge of tables.Charge) {
+    const id = orderProjects.get(charge.orderId);
+    const point = projectChargeWeek(charge.paidPlanAt as Date | null, charge.paidAt as Date | null);
+    if (id == null || !point) continue;
+    const slot = key(id, point.year, point.week);
+    income.set(slot, (income.get(slot) ?? 0) + Number(charge.amount));
+  }
+  for (const line of tables.SpendingPlanLine) {
+    const slot = key(line.projectId, line.year, line.week);
+    plan.set(slot, (plan.get(slot) ?? 0) + Number(line.amount));
+  }
+  return (id: string, year: number, weeks: number[]) => buildProjectCashflow(
+    weeks, openings.get(id) ?? 0,
+    (week) => income.get(key(id, year, week)) ?? 0,
+    (week) => plan.get(key(id, year, week)) ?? 0,
+  );
+}
 
 async function buildSeries(sourceId: string, range: CashflowRange) {
   const source = await resolveDataSource(sourceId);
@@ -42,10 +67,13 @@ async function buildSeries(sourceId: string, range: CashflowRange) {
   const concat = <T,>(select: (d: (typeof parts)[number]["data"]) => T[]): T[] =>
     parts.flatMap((part) => part.indices.map((i) => select(part.data)[i]));
 
-  const projects = new Map<string, ProjectionProject>();
+  const projectCashflow = projectWeekAmounts(tables);
+  const projects = new Map<string, ProjectionProject & { dashboardCashflow: number[] }>();
   let offset = 0;
   for (const part of parts) {
+    const weeks = (part.data.weeks as { week: number }[]).map(({ week }) => week);
     for (const row of part.data.projects as ProjectionProject[]) {
+      const dashboardCashflow = projectCashflow(row.id, part.year, weeks);
       let target = projects.get(row.id);
       if (!target) {
         target = {
@@ -53,6 +81,7 @@ async function buildSeries(sourceId: string, range: CashflowRange) {
           charges: new Array(total).fill(0), plan: new Array(total).fill(0),
           iw: new Array(total).fill(0), cashflow: new Array(total).fill(0),
           budgetCashflow: new Array(total).fill(0),
+          dashboardCashflow: new Array(total).fill(0),
         };
         projects.set(row.id, target);
       }
@@ -62,6 +91,7 @@ async function buildSeries(sourceId: string, range: CashflowRange) {
         target!.iw[offset + i] = row.iw[source];
         target!.cashflow[offset + i] = row.cashflow[source];
         target!.budgetCashflow[offset + i] = row.budgetCashflow[source];
+        target!.dashboardCashflow[offset + i] = dashboardCashflow[source];
       });
     }
     offset += part.indices.length;

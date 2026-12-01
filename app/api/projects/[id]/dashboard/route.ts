@@ -3,6 +3,7 @@ import { getSessionUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { getISOWeek, getISOWeekYear, getISOWeeksInYear, isoWeekStart } from "@/lib/iso-weeks";
+import { buildProjectCashflow, projectChargeWeek } from "@/lib/project-cashflow";
 import { hasPersonalSmeta } from "@/lib/executor-personal-estimate";
 import { compareExecutorNames } from "@/lib/executor-names";
 import {
@@ -12,12 +13,6 @@ import {
 } from "@/lib/snapshots/data-source";
 
 type Ctx = { params: Promise<{ id: string }> };
-
-function chargeWeek(paidPlanAt: Date | null, paidAt: Date | null): { week: number; year: number } | null {
-  const d = paidAt ?? paidPlanAt;
-  if (!d) return null;
-  return { week: getISOWeek(d), year: getISOWeekYear(d) };
-}
 
 function issuedWeek(plannedPayAt: Date | null, paidAt: Date | null): { week: number; year: number } | null {
   const d = paidAt ?? plannedPayAt;
@@ -131,7 +126,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   // Charges per week
   const chargesByWeek = new Map<number, { total: number; paid: number }>();
   for (const c of charges) {
-    const pf = chargeWeek(c.paidPlanAt, c.paidAt);
+    const pf = projectChargeWeek(c.paidPlanAt, c.paidAt);
     if (!pf || pf.year !== year) continue;
     const cur = chargesByWeek.get(pf.week) ?? { total: 0, paid: 0 };
     cur.total += c.amount;
@@ -156,7 +151,11 @@ export async function GET(req: NextRequest, { params }: Ctx) {
   // row42 expensePlan     = SUM SpendingPlanLine (итог блока 4)
   // row41 overspend       = row9 − row42 (перерасход)
   const summary: Record<string, number[]> = {
-    cashflow: [],
+    cashflow: buildProjectCashflow(
+      weeks, project.cashflowInitial ?? 0,
+      (week) => chargesByWeek.get(week)?.total ?? 0,
+      (week) => planByWeek.get(week) ?? 0,
+    ),
     incomePlanFact: [],
     incomeFact: [],
     incomePlan: [],
@@ -168,10 +167,9 @@ export async function GET(req: NextRequest, { params }: Ctx) {
     paidWorks: [],
   };
 
-  let prevCashflow = project.cashflowInitial ?? 0;
   let prevCumulative = 0;
 
-  for (const w of weeks) {
+  for (const [index, w] of weeks.entries()) {
     const inc = chargesByWeek.get(w) ?? { total: 0, paid: 0 };
     const exp = issuedWorksByWeek.get(w) ?? { total: 0, paid: 0 };
     const plan = planByWeek.get(w) ?? 0; // row42
@@ -180,11 +178,10 @@ export async function GET(req: NextRequest, { params }: Ctx) {
     const incomeFact = inc.paid;                       // row5
     const incomePlan = incomePF - incomeFact;          // row6
     const cumulative = prevCumulative + incomePF;      // row7
-    const cashflow = prevCashflow + incomePF - plan;   // row3: ПЛАН, не факт!
+    const cashflow = summary.cashflow[index];
     const margin = cumulative === 0 ? 0 : cashflow / cumulative; // row8
     const overspend = exp.total - plan;                // row41
 
-    summary.cashflow.push(cashflow);
     summary.incomePlanFact.push(incomePF);
     summary.incomeFact.push(incomeFact);
     summary.incomePlan.push(incomePlan);
@@ -195,7 +192,6 @@ export async function GET(req: NextRequest, { params }: Ctx) {
     summary.overspend.push(overspend);
     summary.paidWorks.push(exp.paid);
 
-    prevCashflow = cashflow;
     prevCumulative = cumulative;
   }
 
