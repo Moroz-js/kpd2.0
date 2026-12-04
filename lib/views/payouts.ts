@@ -5,6 +5,7 @@
  * Не таблица в БД. Изменения в Выплатах → обратно в источник (см. TDNB-17).
  */
 
+import { matchesPayoutPeriod, payoutWorkPeriods, type PayoutPeriod } from "@/lib/payout-periods";
 import { prisma } from "@/lib/db";
 import { getISOWeek, getISOWeekYear } from "@/lib/iso-weeks";
 
@@ -19,6 +20,7 @@ export type PayoutRow = {
 
   periodYear: number;
   periodMonth: number;
+  periods: PayoutPeriod[];
   weekPlanFact: number | null;
   yearPlanFact: number | null;
 
@@ -64,7 +66,7 @@ export async function listPayouts(filter: PayoutsFilter = {}): Promise<PayoutRow
       include: {
         executor: { select: { id: true, name: true, accessEmail: true } },
         bankAccount: { select: { id: true, name: true } },
-        _count: { select: { works: true } },
+        works: { select: { executionYear: true, executionMonth: true } },
       },
     }),
     prisma.otherExpense.findMany({
@@ -78,14 +80,16 @@ export async function listPayouts(filter: PayoutsFilter = {}): Promise<PayoutRow
 
   const personal: PayoutRow[] = payments.map((p) => {
     const pf = planFactWeek(p.plannedPayAt, p.paidAt);
+    const periods = payoutWorkPeriods(p.works, { year: p.periodYear, month: p.periodMonth });
     return {
       sourceType: "personal",
       sourceId: p.id,
       number: p.payoutNumber,
       numberYear: p.payoutNumberYear,
       numberSerial: p.payoutNumberSerial,
-      periodYear: p.periodYear,
-      periodMonth: p.periodMonth,
+      periodYear: periods[0].year,
+      periodMonth: periods[0].month,
+      periods,
       weekPlanFact: pf.week,
       yearPlanFact: pf.year,
       executorId: p.executorId,
@@ -100,7 +104,7 @@ export async function listPayouts(filter: PayoutsFilter = {}): Promise<PayoutRow
       bankAccountId: p.bankAccountId,
       bankAccountName: p.bankAccount?.name ?? null,
       comment: p.comment,
-      hasLinkedWorks: p._count.works > 0,
+      hasLinkedWorks: p.works.length > 0,
       updatedAt: p.updatedAt,
     };
   });
@@ -115,6 +119,7 @@ export async function listPayouts(filter: PayoutsFilter = {}): Promise<PayoutRow
       numberSerial: o.payoutNumberSerial,
       periodYear: o.executionYear,
       periodMonth: o.executionMonth,
+      periods: [{ year: o.executionYear, month: o.executionMonth }],
       weekPlanFact: pf.week,
       yearPlanFact: pf.year,
       executorId: o.executorId,
@@ -140,8 +145,7 @@ export async function listPayouts(filter: PayoutsFilter = {}): Promise<PayoutRow
 function applyFilter(rows: PayoutRow[], f: PayoutsFilter): PayoutRow[] {
   return rows.filter((r) => {
     if (f.yearPlanFact?.length && (r.yearPlanFact == null || !f.yearPlanFact.includes(r.yearPlanFact))) return false;
-    if (f.periodYear?.length && !f.periodYear.includes(r.periodYear)) return false;
-    if (f.periodMonth?.length && !f.periodMonth.includes(r.periodMonth)) return false;
+    if (!matchesPayoutPeriod(r.periods, f.periodYear, f.periodMonth)) return false;
     if (f.weekPlanFact?.length && (r.weekPlanFact == null || !f.weekPlanFact.includes(r.weekPlanFact))) return false;
     if (f.executorId?.length && !f.executorId.includes(r.executorId)) return false;
     if (f.paymentStatus?.length && !f.paymentStatus.includes(r.paymentStatus ?? "")) return false;

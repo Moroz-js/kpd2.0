@@ -12,6 +12,7 @@ import { StatusBadge } from "@/components/ui-custom/StatusBadge";
 import { OverduePaymentSummary } from "@/components/ui-custom/OverduePaymentSummary";
 import { FilterResetButton } from "@/components/ui-custom/FilterResetButton";
 import { ConfirmDialog } from "@/components/ui-custom/ConfirmDialog";
+import { matchesPayoutPeriod, type PayoutPeriod } from "@/lib/payout-periods";
 import { PAYMENT_STATUSES } from "@/lib/statuses";
 import { formatMoney, formatMoneyRub, formatDateShort, weekLabel, monthLabel, monthFullLabel, MONTHS } from "@/lib/format";
 import { isOverduePayment, overduePaymentTotal } from "@/lib/overdue-payments";
@@ -63,6 +64,7 @@ type Row = {
   numberSerial: number | null;
   periodYear: number;
   periodMonth: number;
+  periods: PayoutPeriod[];
   weekPlanFact: number | null;
   yearPlanFact: number | null;
   executorId: string;
@@ -122,11 +124,11 @@ function payoutWeekLabel(r: Row): string {
 }
 
 function payoutMonthKey(r: Row): string {
-  return `${r.periodYear}-${String(r.periodMonth).padStart(2, "0")}`;
+  return r.periods.map(({ year, month }) => `${year}-${String(month).padStart(2, "0")}`).join(",");
 }
 
 function payoutMonthLabel(r: Row): string {
-  return `${monthFullLabel(r.periodMonth)} ${r.periodYear}`;
+  return r.periods.map(({ year, month }) => `${monthFullLabel(month)} ${year}`).join(", ");
 }
 
 const PAYOUT_GROUP_OPTIONS = [
@@ -190,7 +192,9 @@ const PayoutRow = React.memo(function PayoutRow({
         <RowSelectCheckbox checked={checked} rowIndex={rowIndex} rowId={key} onSelect={onSelect} />
       </TableCell>
       <TableCell className="w-24 whitespace-nowrap tabular-nums">{r.number ?? "—"}</TableCell>
-      <TableCell className={cn(periodYearMonthClass, "text-xs whitespace-nowrap")}>{monthLabel(r.periodMonth)}</TableCell>
+      <TableCell className={cn(periodYearMonthClass, "truncate text-xs")} title={payoutMonthLabel(r)}>
+        {Array.from(new Set(r.periods.map(({ month }) => monthLabel(month)))).join(", ")}
+      </TableCell>
       <TableCell className={cn(weekColClass, "text-xs whitespace-nowrap")}>{r.weekPlanFact != null ? weekLabel(r.weekPlanFact) : "—"}</TableCell>
       <TableCell>
         {r.executorAccessEmail ? (
@@ -305,7 +309,9 @@ const PayoutRow = React.memo(function PayoutRow({
       <TableCell className="max-w-0 truncate text-xs text-neutral-600" title={r.comment ?? undefined}>
         {r.comment ?? "—"}
       </TableCell>
-      <TableCell className={cn(periodYearMonthClass, yearColCell)}>{r.periodYear}</TableCell>
+      <TableCell className={cn(periodYearMonthClass, yearColCell, "truncate")} title={payoutMonthLabel(r)}>
+        {Array.from(new Set(r.periods.map(({ year }) => year))).join(", ")}
+      </TableCell>
       <TableCell className={cn(stickyActionsCell, checked && "bg-blue-50")}>
         <div className={stickyActionsInner}>
           {r.paymentStatus === "planned" && (
@@ -457,7 +463,7 @@ export function PayoutsClient() {
     setSort([{ field: field as SortField, dir }]);
   }
 
-  const allRows = data ?? [];
+  const allRows = React.useMemo(() => data ?? [], [data]);
   const overdueTotal = React.useMemo(
     () => overduePaymentTotal(allRows.map((row) => ({
       status: row.paymentStatus,
@@ -468,7 +474,11 @@ export function PayoutsClient() {
     [allRows]
   );
 
-  const compatibleValues = useCompatibleFilterOptions(allRows, [
+  // Use individual periods for available filter options, with one payout in the table.
+  const filterRows = React.useMemo(() => allRows.flatMap((row) =>
+    row.periods.map(({ year, month }) => ({ ...row, periodYear: year, periodMonth: month }))
+  ), [allRows]);
+  const compatibleValues = useCompatibleFilterOptions(filterRows, [
     {
       key: "year", value: periodYearFilter, setValue: setPeriodYearFilter,
       matches: (row, values) => !values.length || values.includes(String(row.periodYear)),
@@ -508,19 +518,18 @@ export function PayoutsClient() {
   ]);
 
   const periodYearOptions = React.useMemo(
-    () => Array.from(new Set(allRows.map((r) => r.periodYear))).sort((a, b) => b - a)
+    () => Array.from(new Set(filterRows.map((r) => r.periodYear))).sort((a, b) => b - a)
       .map((y) => ({ value: String(y), label: String(y) }))
       .filter((option) => compatibleValues.year?.has(option.value)),
-    [allRows, compatibleValues.year]
+    [filterRows, compatibleValues.year]
   );
   const periodMonthOptions = React.useMemo(() => {
     // Серость месяца должна определяться в контексте выбранного года (если он выбран),
     // а не смешивать данные всех лет — иначе далёкий будущий/прошлый год «маскирует» текущий.
     const yearScoped = periodYearFilter.length
-      ? allRows.filter((row) => periodYearFilter.includes(String(row.periodYear)))
-      : allRows;
+      ? filterRows.filter((row) => periodYearFilter.includes(String(row.periodYear)))
+      : filterRows;
     return MONTHS
-      .filter((month) => allRows.some((row) => String(row.periodMonth) === month.value))
       .filter((month) => compatibleValues.month?.has(month.value))
       .map((month) => ({
         ...month,
@@ -530,7 +539,7 @@ export function PayoutsClient() {
             .map((row) => ({ year: row.periodYear, month: row.periodMonth })),
         ),
       }));
-  }, [allRows, compatibleValues.month, periodYearFilter]);
+  }, [filterRows, compatibleValues.month, periodYearFilter]);
   const weekOptions = React.useMemo(() => {
     // Ключ включает год ("YYYY-WW"): неделя №2 2025-го и неделя №2 2026-го — это
     // разные календарные периоды и не должны схлопываться в один вариант фильтра
@@ -573,9 +582,9 @@ export function PayoutsClient() {
   }, [allRows, compatibleValues.bank]);
 
   const rows = React.useMemo(() => {
-    let list = allRows;
-    if (periodYearFilter.length) list = list.filter((r) => periodYearFilter.includes(String(r.periodYear)));
-    if (periodMonthFilter.length) list = list.filter((r) => periodMonthFilter.includes(String(r.periodMonth)));
+    const years = periodYearFilter.map(Number);
+    const months = periodMonthFilter.map(Number);
+    let list = allRows.filter((row) => matchesPayoutPeriod(row.periods, years, months));
     if (weekFilter.length) list = list.filter((r) => weekFilter.includes(payoutWeekKey(r)));
     if (executorFilter.length) list = list.filter((r) => executorFilter.includes(r.executorId));
     if (statusFilter.length) list = list.filter((r) => statusFilter.includes(r.paymentStatus));
