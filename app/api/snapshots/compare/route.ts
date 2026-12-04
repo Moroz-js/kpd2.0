@@ -5,6 +5,7 @@ import { diffEntities, unionEntityKey } from "@/lib/snapshots/diff";
 import { resolveDataSource, SnapshotSourceError } from "@/lib/snapshots/data-source";
 import { SECTION_MODELS, type SnapshotRecord } from "@/lib/snapshots/schema";
 import { prisma } from "@/lib/db";
+import { filterCashflowCharges, readCashflowChargeFilter } from "@/lib/cashflow-charge-filter";
 
 export const dynamic = "force-dynamic";
 
@@ -21,18 +22,29 @@ export async function GET(req: NextRequest) {
   const sourceB = req.nextUrl.searchParams.get("sourceB");
   const section = req.nextUrl.searchParams.get("section") ?? "";
   const models = SECTION_MODELS[section];
-  if (!sourceA || !sourceB || sourceA === sourceB) {
+  const chargeFilter = section === "charges" ? readCashflowChargeFilter(req.nextUrl.searchParams) : null;
+  if (!sourceA || !sourceB || (sourceA === sourceB && !chargeFilter)) {
     return NextResponse.json({ error: "Нужны два разных источника" }, { status: 400 });
   }
   if (!models) return NextResponse.json({ error: "Неизвестный раздел snapshot" }, { status: 400 });
 
   try {
-    const [left, right] = await Promise.all([resolveDataSource(sourceA), resolveDataSource(sourceB)]);
-    const [dataA, dataB] = await Promise.all([left.load(models), right.load(models)]);
+    const leftSource = resolveDataSource(sourceA);
+    const [left, right] = await Promise.all([leftSource, sourceA === sourceB ? leftSource : resolveDataSource(sourceB)]);
+    const leftData = left.load(models);
+    const [dataA, dataB] = await Promise.all([leftData, left === right ? leftData : right.load(models)]);
+    // Apply source-specific filters before diffing. A charge can move to another
+    // payment week or project between snapshots without changing its id.
+    const chargesA = chargeFilter ? filterCashflowCharges(dataA, chargeFilter) : null;
+    const chargesB = chargeFilter ? filterCashflowCharges(dataB, chargeFilter) : null;
     const diff = Object.fromEntries(
       models.map((model) => [
         model,
-        diffEntities(dataA[model] ?? [], dataB[model] ?? [], keyOf),
+        diffEntities(
+          (model === "Charge" ? chargesA : null) ?? dataA[model] ?? [],
+          (model === "Charge" ? chargesB : null) ?? dataB[model] ?? [],
+          keyOf,
+        ),
       ])
     );
     await prisma.activityLog.create({
@@ -49,6 +61,12 @@ export async function GET(req: NextRequest) {
       sourceB: right.metadata ?? { id: "live" },
       section,
       diff,
+      ...(chargesA && chargesB ? {
+        chargeTotals: {
+          A: chargesA.reduce((total, row) => total + Number(row.amount), 0),
+          B: chargesB.reduce((total, row) => total + Number(row.amount), 0),
+        },
+      } : {}),
     });
   } catch (error) {
     if (error instanceof SnapshotSourceError) {

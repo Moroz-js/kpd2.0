@@ -13,6 +13,13 @@ export type CashflowBalanceResult = {
   balanceEndBudget: number[];
 };
 
+export type CashflowWeekAmounts = Pick<CashflowBalanceResult, "balanceStartDP" | "balanceEndDP"> & {
+  income: number[];
+  expenseDP: number[];
+};
+
+export type CashflowWeekProject = CashflowWeekAmounts & { id: string; name: string };
+
 // Shared implementation also runs in the standalone snapshot worker (no TS loader).
 export { calculateCashflowBalances } from "./cashflow-ledger.mjs";
 
@@ -22,4 +29,5 @@ export type CashflowLedgerYear = CashflowBalanceResult & {
   paid: number[]; issued: number[]; plan: number[]; expenseDP: number[];
   manualBalance: (number | null)[];
   projects: (import("./services/cashflow").CashflowProjectRow & { visible: boolean })[];
+  comparisonProjects: CashflowWeekProject[];
 };

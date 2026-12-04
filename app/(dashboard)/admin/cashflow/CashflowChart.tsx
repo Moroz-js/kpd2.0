@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import Link from "next/link";
 import useSWR from "swr";
 import {
   Bar,
@@ -16,37 +15,19 @@ import {
 } from "recharts";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useComparison } from "@/components/ComparisonProvider";
 import { ALL_PROJECTS, cashflowChartRequest, isCashflowId, type CashflowView } from "./cashflow-view";
+import { CashflowWeekComparison, type ChartSeries, type WeekHeader } from "./CashflowWeekComparison";
 import { fetchCashflowJson } from "./cashflow-fetch";
-import { formatMoneyWhole } from "@/lib/format";
 import { isoWeekStart, toLocalDateString } from "@/lib/iso-weeks";
 import { snapshotLabel, type SnapshotOption } from "@/lib/snapshots/labels";
 
-type WeekHeader = { week: number; month: number; monthName: string; year: number };
-type ProjectRow = {
-  id: string;
-  name: string;
-  cashflow: number[];
-  dashboardCashflow: number[];
-  budgetCashflow?: number[];
-};
 type Props = {
   view: CashflowView;
   update: (patch: Partial<CashflowView>) => void;
   currentISOWeek: number;
   currentISOYear: number;
-};
-type ChartSeries = {
-  source: { id: string; businessDate?: string | null; cutoffAt?: string | null };
-  data: {
-    weeks: WeekHeader[];
-    balanceEndDP: number[];
-    balanceEndBudget: number[];
-    projects: ProjectRow[];
-  };
 };
 type ChartResponse = { seriesA: ChartSeries; seriesB: ChartSeries | null };
 
@@ -106,84 +87,6 @@ function ChartTooltip({
   );
 }
 
-function WeekProjectComparison({ week, seriesA, seriesB, onClose }: {
-  week: WeekHeader;
-  seriesA: ChartSeries;
-  seriesB: ChartSeries;
-  onClose: () => void;
-}) {
-  function projectValues(series: ChartSeries) {
-    const index = series.data.weeks.findIndex((item) => item.year === week.year && item.week === week.week);
-    return new Map(series.data.projects.map((project) => [project.id, chartNumber(project.dashboardCashflow[index])]));
-  }
-
-  function dateLabel(series: ChartSeries) {
-    const { id, cutoffAt, businessDate } = series.source;
-    if (id === "live") return "Актуальные данные";
-    return cutoffAt ? snapshotLabel({ id, cutoffAt, businessDate: businessDate ?? "" }) : "Снимок";
-  }
-
-  const valuesA = projectValues(seriesA);
-  const valuesB = projectValues(seriesB);
-  const projects = [...new Map([...seriesA.data.projects, ...seriesB.data.projects].map((project) => [project.id, project])).values()]
-    .sort((a, b) => a.name.localeCompare(b.name, "ru"));
-  const timestamp = (series: ChartSeries) =>
-    series.source.id === "live" ? Infinity : Date.parse(series.source.cutoffAt ?? "");
-  const aIsOlder = timestamp(seriesA) < timestamp(seriesB);
-  const bIsOlder = timestamp(seriesB) < timestamp(seriesA);
-
-  return (
-    <Dialog open onOpenChange={(open) => { if (!open) onClose(); }}>
-      <DialogContent className="max-w-2xl">
-        <DialogHeader className="pr-8">
-          <DialogTitle>Кэшфлоу по проектам · неделя {week.week}, {week.year}</DialogTitle>
-          <DialogDescription>«Кэшфлоу (нараст.)» из карточки проекта. Красным отмечено снижение.</DialogDescription>
-        </DialogHeader>
-        {projects.length ? (
-          <div className="max-h-[65vh] overflow-auto">
-            <table className="w-full text-sm">
-              <thead className="sticky top-0 bg-popover">
-                <tr className="border-b">
-                  <th scope="col" className="px-2 py-2 text-left">Проект</th>
-                  <th scope="col" className="px-2 py-2 text-right">A · {dateLabel(seriesA)}</th>
-                  <th scope="col" className="px-2 py-2 text-right">B · {dateLabel(seriesB)}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {projects.map(({ id, name }) => {
-                  const a = valuesA.get(id);
-                  const b = valuesB.get(id);
-                  const decreased = a != null && b != null && ((aIsOlder && b < a) || (bIsOlder && a < b));
-                  return (
-                    <tr key={id} className={decreased ? "border-b bg-red-50 text-red-800" : "border-b"}>
-                      <th scope="row" className="px-2 py-2 text-left font-medium">
-                        <Link
-                          href={{
-                            pathname: `/admin/projects/${id}`,
-                            query: { compare: "1", snapshotA: seriesA.source.id, snapshotB: seriesB.source.id },
-                          }}
-                          prefetch={false}
-                          onNavigate={onClose}
-                          className="underline underline-offset-2 hover:text-blue-700"
-                        >
-                          {name}
-                        </Link>
-                        {decreased && <span className="sr-only"> · кэшфлоу снизился</span>}
-                      </th>
-                      <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{a == null || a === 0 ? "—" : formatMoneyWhole(a)}</td>
-                      <td className="whitespace-nowrap px-2 py-2 text-right tabular-nums">{b == null || b === 0 ? "—" : formatMoneyWhole(b)}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        ) : <p className="text-muted-foreground">В выбранных источниках нет проектов.</p>}
-      </DialogContent>
-    </Dialog>
-  );
-}
-
 export function CashflowChart({ view, update, currentISOWeek, currentISOYear }: Props) {
   const { mode, projectId, showDP, showBudget, showFromStart } = view;
   const [selectedWeek, setSelectedWeek] = React.useState<{ url: string; label: string } | null>(null);
@@ -210,21 +113,21 @@ export function CashflowChart({ view, update, currentISOWeek, currentISOYear }: 
     missingProject ? "Проект недоступен для выбранного периода и источников" : null
   );
 
-  function sourceOptions(selected: string, blocked?: string) {
+  function sourceOptions(selected: string) {
     return [
-      { value: "live", label: "Актуальные данные", disabled: blocked === "live" },
+      { value: "live", label: "Актуальные данные" },
       ...(selected !== "live" && !snapshots?.some((s) => s.id === selected) ? [{
         value: selected, disabled: true,
         label: snapshots || catalog.error || !isCashflowId(selected) ? "Снимок недоступен" : "Загрузка снимка…",
       }] : []),
-      ...(snapshots?.map((s) => ({ value: s.id, label: snapshotLabel(s), disabled: s.id === blocked })) ?? []),
+      ...(snapshots?.map((s) => ({ value: s.id, label: snapshotLabel(s) })) ?? []),
     ];
   }
 
   function enterComparison() {
-    // Choose an alternative only on a user action, never when an async list arrives or on Back.
-    const alternative = sourceA === "live" ? snapshots?.[0]?.id : "live";
-    update({ mode: "compare", sourceB: view.sourceB === sourceA ? alternative ?? view.sourceB : view.sourceB });
+    if (mode === "compare") return;
+    const latest = sourceA === "live" && view.sourceB === "live" ? snapshots?.[0]?.id : undefined;
+    update({ mode: "compare", sourceA: latest ?? sourceA });
   }
 
   const valuesFor = (series: ChartSeries, kind: "dp" | "budget") => {
@@ -272,6 +175,13 @@ export function CashflowChart({ view, update, currentISOWeek, currentISOYear }: 
     }
   }
 
+  function openBarWeek(bar: { payload?: { label?: unknown } }, _: number, event: React.MouseEvent<SVGPathElement>) {
+    event.stopPropagation();
+    openWeek(bar.payload?.label);
+  }
+
+  const barClick = seriesB ? openBarWeek : undefined;
+
   return (
     <div className="rounded-lg border border-neutral-200 bg-white p-4">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
@@ -280,7 +190,7 @@ export function CashflowChart({ view, update, currentISOWeek, currentISOYear }: 
             {selectedProject?.name ?? "Динамика баланса"}
           </h2>
           <p className="mt-0.5 text-xs text-neutral-400">Значения на конец недели</p>
-          {seriesB && <p className="mt-0.5 text-xs text-neutral-600">Нажмите на неделю, чтобы сравнить проекты.</p>}
+          {seriesB && <p className="mt-0.5 text-xs text-neutral-600">Нажмите на неделю, чтобы сравнить.</p>}
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {!comparison.panel && (
@@ -288,7 +198,9 @@ export function CashflowChart({ view, update, currentISOWeek, currentISOYear }: 
               <Button type="button" size="sm" variant={mode === "single" ? "secondary" : "ghost"} className="h-7 text-xs" onClick={() => update({ mode: "single" })}>
                 Одна дата
               </Button>
-              <Button type="button" size="sm" variant={mode === "compare" ? "secondary" : "ghost"} className="h-7 text-xs" onClick={enterComparison}>
+              <Button type="button" size="sm" variant={mode === "compare" ? "secondary" : "ghost"} className="h-7 text-xs"
+                disabled={!snapshots && !catalog.error && mode === "single" && sourceA === "live" && view.sourceB === "live"}
+                onClick={enterComparison}>
                 Сравнение
               </Button>
             </div>
@@ -299,7 +211,7 @@ export function CashflowChart({ view, update, currentISOWeek, currentISOYear }: 
               value={sourceA}
               disabled={comparison.panel !== null}
               onValueChange={(id) => {
-                if (isCashflowId(id)) update({ sourceA: id, ...(sourceB === id ? { sourceB: sourceA } : {}) });
+                if (isCashflowId(id)) update({ sourceA: id });
               }}
               options={sourceOptions(sourceA)}
               triggerClassName="h-8 w-52 text-xs"
@@ -310,8 +222,8 @@ export function CashflowChart({ view, update, currentISOWeek, currentISOYear }: 
               <span className="shrink-0 text-xs font-medium text-neutral-600">Дата B</span>
               <SearchableSelect
                 value={sourceB}
-                onValueChange={(id) => { if (isCashflowId(id) && id !== sourceA) update({ sourceB: id }); }}
-                options={sourceOptions(sourceB, sourceA)}
+                onValueChange={(id) => { if (isCashflowId(id)) update({ sourceB: id }); }}
+                options={sourceOptions(sourceB)}
                 triggerClassName="h-8 w-52 text-xs"
               />
             </div>
@@ -341,7 +253,7 @@ export function CashflowChart({ view, update, currentISOWeek, currentISOYear }: 
         <span className="ml-auto inline-flex items-center gap-3 text-neutral-500">
           {showDP && <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-blue-600" />ДП</span>}
           {showBudget && <span className="inline-flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-amber-600" />Сметы</span>}
-          {seriesB && <span>A — сплошная, B — штриховка</span>}
+          {seriesB && <span>A — штриховка, B — сплошная</span>}
         </span>
       </div>
 
@@ -362,11 +274,11 @@ export function CashflowChart({ view, update, currentISOWeek, currentISOYear }: 
           onClick={seriesB ? ({ activeLabel }) => openWeek(activeLabel) : undefined}
         >
           <defs>
-            <pattern id="dp-b-pattern" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <pattern id="dp-a-pattern" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
               <rect width="6" height="6" fill="#ffffff" />
               <rect width="3" height="6" fill={COLORS.dp} fillOpacity="0.55" />
             </pattern>
-            <pattern id="budget-b-pattern" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+            <pattern id="budget-a-pattern" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
               <rect width="6" height="6" fill="#ffffff" />
               <rect width="3" height="6" fill={COLORS.budget} fillOpacity="0.55" />
             </pattern>
@@ -375,8 +287,8 @@ export function CashflowChart({ view, update, currentISOWeek, currentISOYear }: 
           <ReferenceLine y={0} stroke="#737373" />
           <XAxis dataKey="label" interval={0} tick={seriesB ? ({ x, y, payload }) => (
             <text x={x} y={y} dy="0.71em" textAnchor="middle" fontSize={11} fill="#525252"
-              className="cursor-pointer hover:underline focus:underline" role="button" tabIndex={0}
-              aria-label={`Сравнить проекты · неделя ${payload.value}`}
+              className="cursor-pointer underline" role="button" tabIndex={0}
+              aria-label={`Сравнить неделю ${payload.value}`}
               onClick={(event) => { event.stopPropagation(); openWeek(payload.value); }}
               onKeyDown={(event) => {
                 if (event.key === "Enter" || event.key === " ") {
@@ -388,15 +300,23 @@ export function CashflowChart({ view, update, currentISOWeek, currentISOYear }: 
           ) : { fontSize: 11, fill: "#737373" }} />
           <YAxis tickFormatter={fmt} tick={{ fontSize: 11, fill: "#737373" }} width={58} />
           <RechartsTooltip content={<ChartTooltip />} />
-          {showDP && <Bar dataKey="dpA" name="ДП A" fill={COLORS.dp} radius={[2, 2, 0, 0]}><LabelList dataKey="week" position="top" className="fill-neutral-500 text-[10px]" /></Bar>}
-          {showDP && seriesB && <Bar dataKey="dpB" name="ДП B" fill="url(#dp-b-pattern)" stroke={COLORS.dp} radius={[2, 2, 0, 0]} />}
-          {showBudget && <Bar dataKey="budgetA" name="Сметы A" fill={COLORS.budget} radius={[2, 2, 0, 0]} />}
-          {showBudget && seriesB && <Bar dataKey="budgetB" name="Сметы B" fill="url(#budget-b-pattern)" stroke={COLORS.budget} radius={[2, 2, 0, 0]} />}
+          {showDP && <Bar dataKey="dpA" name="ДП A" fill={seriesB ? "url(#dp-a-pattern)" : COLORS.dp}
+            stroke={seriesB ? COLORS.dp : undefined} radius={[2, 2, 0, 0]} onClick={barClick}>
+            <LabelList dataKey="week" position="top" className="fill-neutral-500 text-[10px]" />
+          </Bar>}
+          {showDP && seriesB && <Bar dataKey="dpB" name="ДП B" fill={COLORS.dp} radius={[2, 2, 0, 0]} onClick={barClick} />}
+          {showBudget && <Bar dataKey="budgetA" name="Сметы A" fill={seriesB ? "url(#budget-a-pattern)" : COLORS.budget}
+            stroke={seriesB ? COLORS.budget : undefined} radius={[2, 2, 0, 0]} onClick={barClick} />}
+          {showBudget && seriesB && <Bar dataKey="budgetB" name="Сметы B" fill={COLORS.budget} radius={[2, 2, 0, 0]} onClick={barClick} />}
         </BarChart>
       </ResponsiveContainer>
       )}
       {weekDetails && seriesA && seriesB && (
-        <WeekProjectComparison week={weekDetails} seriesA={seriesA} seriesB={seriesB} onClose={() => setSelectedWeek(null)} />
+        <CashflowWeekComparison
+          week={weekDetails} seriesA={seriesA} seriesB={seriesB}
+          projectId={projectId === ALL_PROJECTS ? undefined : projectId}
+          onClose={() => setSelectedWeek(null)}
+        />
       )}
     </div>
   );

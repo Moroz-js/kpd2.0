@@ -13,6 +13,7 @@ import {
   type SnapshotOption,
 } from "@/lib/snapshots/labels";
 import { SectionSnapshotComparison } from "@/components/SectionSnapshotComparison";
+import { readCashflowChargeFilter } from "@/lib/cashflow-charge-filter";
 
 type ComparisonContextValue = {
   enabled: boolean;
@@ -62,6 +63,8 @@ function ComparisonInner({ children }: { children: React.ReactNode }) {
   const entityId = pathParts[2] ?? null;
   const isExecutorDetail = section === "executors" && !!entityId;
   const isProjectDetail = section === "projects" && !!entityId;
+  const chargeFilter = section === "charges" ? readCashflowChargeFilter(params) : null;
+  const allowSameSource = isProjectDetail || chargeFilter !== null;
   const isDetailUiCompare = isExecutorDetail || isProjectDetail;
   const canCompareTable =
     pathname.startsWith("/admin/") &&
@@ -345,14 +348,14 @@ function ComparisonInner({ children }: { children: React.ReactNode }) {
               value={sourceB}
               onValueChange={(value) => replaceParams({ snapshotB: value })}
               options={[
-                { value: "live", label: "Актуальные данные", disabled: sourceA === "live" },
+                { value: "live", label: "Актуальные данные", disabled: !allowSameSource && sourceA === "live" },
                 ...(sourceB !== "live" && !snapshots.some((snapshot) => snapshot.id === sourceB)
                   ? [{ value: sourceB, label: snapshotSourceLabel(sourceB, snapshots), disabled: true }]
                   : []),
                 ...snapshots.map((snapshot) => ({
                   value: snapshot.id,
                   label: snapshotLabel(snapshot),
-                  disabled: snapshot.id === sourceA,
+                  disabled: !allowSameSource && snapshot.id === sourceA,
                 })),
               ]}
               triggerClassName="h-8 w-52 text-xs"
@@ -395,7 +398,7 @@ function ComparisonInner({ children }: { children: React.ReactNode }) {
             <X className="h-4 w-4" />
           </Button>
         </div>
-        {sourceA === sourceB ? (
+        {sourceA === sourceB && !allowSameSource ? (
           <div className="m-4 rounded-md border border-amber-200 bg-amber-50 p-3 text-sm text-amber-800">
             Выберите разные источники A и B.
           </div>
@@ -423,11 +426,13 @@ function ComparisonInner({ children }: { children: React.ReactNode }) {
         ) : (
           <div className="min-h-0 min-w-0 flex-1">
             <SectionSnapshotComparison
+              key={JSON.stringify([section, sourceA, sourceB, chargeFilter])}
               section={section}
               sourceA={sourceA}
               sourceB={sourceB}
               onlyChanges={onlyChanges}
               syncScroll={syncScroll}
+              chargeFilter={chargeFilter}
               labelA={snapshotSourceLabel(sourceA, snapshots)}
               labelB={snapshotSourceLabel(sourceB, snapshots)}
             />

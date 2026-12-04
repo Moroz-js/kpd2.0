@@ -72,7 +72,7 @@ it.each([[false, false], [false, true], [true, false], [true, true]])("DP=%s / b
   expect(read(second.search)).toEqual({ ...a, mode: "compare", showFromStart: true });
   expect(read(first.search)).toEqual(a);
   expect(first.searchParams.get("cfDP")).toBe(showDP ? null : "0");
-  expect(first.searchParams.get("cfBudget")).toBe(showBudget ? null : "0");
+  expect(first.searchParams.get("cfBudget")).toBe(showBudget ? "1" : null);
 });
 
 describe("chart request", () => {
@@ -95,8 +95,13 @@ describe("chart request", () => {
   ])("reports unavailable snapshots without falling back to live: %s", (query, side) => {
     expect(cashflowChartRequest(read(query), null, snapshots)).toMatchObject({ url: null, error: expect.stringContaining(`Снимок ${side} недоступен`) });
   });
-  it("does not silently select a different source for a linked duplicate pair", () => {
+  it("compares an explicitly linked same-source pair without replacing either source", () => {
     const same = { ...view, sourceB: view.sourceA };
-    expect(cashflowChartRequest(same, null, snapshots)).toMatchObject({ url: null, error: expect.stringContaining("разные даты") });
+    expect(cashflowChartRequest(same, null, snapshots)).toMatchObject({
+      sourceA: "old",
+      sourceB: "old",
+      url: "/api/cashflow/chart?from=2025-12&to=2026-12&sourceA=old&sourceB=old",
+      error: null,
+    });
   });
 });

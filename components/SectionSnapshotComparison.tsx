@@ -5,7 +5,8 @@ import Link from "next/link";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { StatusBadge } from "@/components/ui-custom/StatusBadge";
 import { cn } from "@/lib/utils";
-import { formatDate, formatDateShort, formatDateTime, formatMoney, monthLabel, weekLabel } from "@/lib/format";
+import { formatDate, formatDateShort, formatDateTime, formatMoney, formatMoneyWhole, monthLabel, weekLabel } from "@/lib/format";
+import { cashflowChargeWeekKey, type CashflowChargeFilter } from "@/lib/cashflow-charge-filter";
 import { getISOWeek } from "@/lib/iso-weeks";
 import {
   WORK_STATUSES,
@@ -1182,6 +1183,7 @@ export function SectionSnapshotComparison({
   labelA,
   labelB,
   filter,
+  chargeFilter,
 }: {
   section: string;
   sourceA: string;
@@ -1191,8 +1193,15 @@ export function SectionSnapshotComparison({
   labelA: string;
   labelB: string;
   filter?: { field: string; id: string } | null;
+  chargeFilter?: CashflowChargeFilter | null;
 }) {
-  const [diff, setDiff] = React.useState<Record<string, DiffRow[]> | null>(null);
+  const [result, setResult] = React.useState<{
+    diff: Record<string, DiffRow[]>;
+    chargeTotals?: { A: number; B: number };
+  } | null>(null);
+  const diff = result?.diff ?? null;
+  const chargeWeek = chargeFilter ? cashflowChargeWeekKey(chargeFilter.year, chargeFilter.week) : null;
+  const chargeProject = chargeFilter?.projectId ?? null;
   const [model, setModel] = React.useState("");
   const [error, setError] = React.useState("");
   const [showAll, setShowAll] = React.useState(false);
@@ -1203,18 +1212,17 @@ export function SectionSnapshotComparison({
   const config = SECTION_COMPARE_CONFIG[section] ?? null;
 
   React.useEffect(() => {
-    setShowAll(false);
-    setDiff(null);
-    setError("");
-    setModel("");
     const controller = new AbortController();
     const query = new URLSearchParams({ sourceA, sourceB, section });
+    if (chargeWeek) query.set("week", chargeWeek);
+    if (chargeProject) query.set("project", chargeProject);
     fetch(`/api/snapshots/compare?${query}`, { signal: controller.signal })
       .then((response) => response.json().then((payload) => ({ ok: response.ok, payload })))
       .then(({ ok, payload }) => {
+        if (controller.signal.aborted) return;
         if (!ok) throw new Error((payload as { error?: string }).error ?? "Не удалось загрузить сравнение");
-        const next = (payload as { diff: Record<string, DiffRow[]> }).diff;
-        setDiff(next);
+        const next = payload.diff as Record<string, DiffRow[]>;
+        setResult(payload);
         const preferred =
           config?.preferredModel && next[config.preferredModel]
             ? config.preferredModel
@@ -1228,7 +1236,7 @@ export function SectionSnapshotComparison({
         setError(reason instanceof Error ? reason.message : "Не удалось загрузить сравнение");
       });
     return () => controller.abort();
-  }, [sourceA, sourceB, section, config?.preferredModel, config?.rowModels]);
+  }, [sourceA, sourceB, section, chargeWeek, chargeProject, config?.preferredModel, config?.rowModels]);
 
   React.useEffect(() => {
     if (!diff || !syncScroll) return;
@@ -1390,6 +1398,14 @@ export function SectionSnapshotComparison({
         <span className="text-[11px] text-neutral-400">
           {truncated ? `${rows.length} из ${allRows.length}` : allRows.length} строк
         </span>
+        {chargeFilter && result?.chargeTotals && (
+          <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-600">
+            <span>Неделя оплаты {chargeFilter.week}/{String(chargeFilter.year).slice(-2)}</span>
+            {chargeProject && <span>{refName(refMaps, "project", chargeProject)}</span>}
+            <span className="font-medium tabular-nums">Итого A {formatMoneyWhole(result.chargeTotals.A)} ₽</span>
+            <span className="font-medium tabular-nums">Итого B {formatMoneyWhole(result.chargeTotals.B)} ₽</span>
+          </div>
+        )}
         {truncated && (
           <button type="button" className="text-[11px] text-blue-600 hover:underline" onClick={() => setShowAll(true)}>
             Показать все

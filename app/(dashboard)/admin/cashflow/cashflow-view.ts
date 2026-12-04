@@ -34,7 +34,7 @@ export function defaultCashflowView(now = new Date()): CashflowView {
   return {
     range: defaultCashflowRange(now), activeTab: "table", showOldWeeks: false,
     projectId: ALL_PROJECTS, mode: "single", sourceA: "live", sourceB: "live",
-    showDP: true, showBudget: true, showFromStart: false,
+    showDP: true, showBudget: false, showFromStart: false,
   };
 }
 
@@ -110,7 +110,7 @@ export function cashflowHref(current: URL, view: CashflowView) {
   if (view.sourceA !== "live") params.set(KEYS.sourceA, view.sourceA);
   if (view.sourceB !== "live") params.set(KEYS.sourceB, view.sourceB);
   if (!view.showDP) params.set(KEYS.showDP, "0");
-  if (!view.showBudget) params.set(KEYS.showBudget, "0");
+  if (view.showBudget) params.set(KEYS.showBudget, "1");
   if (view.showFromStart) params.set(KEYS.showFromStart, "1");
   return `${current.pathname}?${params}${current.hash}`;
 }
@@ -128,7 +128,6 @@ export function cashflowChartRequest(view: CashflowView, panelSource: string | n
     }
     if (!snapshots) waiting = true;
   }
-  if (!error && sourceA === sourceB) error = "Для сравнения выберите разные даты";
   const params = new URLSearchParams(rangeToQuery(view.range));
   params.set("sourceA", sourceA);
   if (sourceB !== null) params.set("sourceB", sourceB);
