@@ -8,7 +8,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/comp
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { getISOWeek, getISOWeekYear, isoWeekStart, toLocalDateString } from "@/lib/iso-weeks";
-import { rangeToQuery, type CashflowRange } from "@/lib/cashflow-range";
+import { cashflowMonthGroups, rangeToQuery, type CashflowRange } from "@/lib/cashflow-range";
 import { CashflowRangePicker } from "./CashflowRangePicker";
 import { CashflowOpeningBalance } from "./CashflowOpeningBalance";
 import { fetchCashflowJson } from "./cashflow-fetch";
@@ -527,27 +527,7 @@ function CashflowTable({ range, showOldWeeks, onToggleOldWeeks, currentISOWeek, 
     );
   }
 
-  // Месяц начинается над ISO-неделей, которая содержит его первое число.
-  const visibleMonthGroups: { label: string; count: number }[] = [];
-  const monthFormatter = new Intl.DateTimeFormat("ru-RU", { month: "short" });
-  let activeMonthLabel: string | null = null;
-  for (const wh of visibleWeeks) {
-    const start = isoWeekStart(wh.year, wh.week);
-    let label: string | null = null;
-    for (let i = 0; i < 7; i++) {
-      const d = new Date(start);
-      d.setDate(start.getDate() + i);
-      if (d.getDate() === 1) {
-        label = `${monthFormatter.format(d)} ${d.getFullYear()}`;
-        break;
-      }
-    }
-    label = label ?? activeMonthLabel ?? `${monthFormatter.format(start)} ${start.getFullYear()}`;
-    activeMonthLabel = label;
-    const last = visibleMonthGroups[visibleMonthGroups.length - 1];
-    if (last && last.label === label) last.count++;
-    else visibleMonthGroups.push({ label, count: 1 });
-  }
+  const visibleMonthGroups = cashflowMonthGroups(visibleWeeks);
 
   function rowTotal(arr: number[]) { return arr.reduce((a, b) => a + b, 0); }
 

@@ -19,6 +19,7 @@ import { SearchableSelect } from "@/components/ui/searchable-select";
 import { useComparison } from "@/components/ComparisonProvider";
 import { ALL_PROJECTS, cashflowChartRequest, isCashflowId, type CashflowView } from "./cashflow-view";
 import { CashflowWeekComparison, type ChartSeries, type WeekHeader } from "./CashflowWeekComparison";
+import { CashflowExcelDownload } from "./CashflowExcelDownload";
 import { fetchCashflowJson } from "./cashflow-fetch";
 import { isoWeekStart, toLocalDateString } from "@/lib/iso-weeks";
 import { snapshotLabel, type SnapshotOption } from "@/lib/snapshots/labels";
@@ -239,6 +240,9 @@ export function CashflowChart({ view, update, currentISOWeek, currentISOYear }: 
             ]}
             triggerClassName="h-8 w-56 text-xs"
           />
+          {sourceB !== null && (
+            <CashflowExcelDownload sourceA={sourceA} sourceB={sourceB} range={view.range} disabled={!!request.error} />
+          )}
         </div>
       </div>
 

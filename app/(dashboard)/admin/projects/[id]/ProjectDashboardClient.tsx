@@ -13,7 +13,6 @@ import { formatMoneyWhole } from "@/lib/format";
 import {
   getISOWeeksInYear,
   getISOWeek,
-  getISOWeekYear,
   firstVisibleDashboardWeek,
   formatISOWeekRangeRu,
 } from "@/lib/iso-weeks";
@@ -29,6 +28,7 @@ import { WorksReviewTable } from "@/components/ui-custom/WorksReviewTable";
 import { CashflowCommentCell } from "@/components/ui-custom/CashflowCommentCell";
 import { usePersistedInterfaceState } from "@/components/PersistedInterfaceState";
 import { useComparison } from "@/components/ComparisonProvider";
+import type { buildProjectDashboard } from "@/lib/project-dashboard";
 import {
   compareExecutorNames,
   isUnknownExecutorName,
@@ -133,8 +133,6 @@ function formatMoneyInput(n: number): string {
   return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 2 }).format(n);
 }
 
-type WeekHeader = { week: number; month: number; monthName: string };
-
 type SummaryKey = "cashflow" | "incomePlanFact" | "incomeFact" | "incomePlan" | "incomeCumulative" | "marginPct" | "expenses" | "expensePlan" | "overspend";
 
 const SUMMARY_DEFS: { key: SummaryKey; label: string; signed?: boolean; highlight?: boolean; tooltip?: string }[] = [
@@ -178,39 +176,13 @@ const SUMMARY_DEFS: { key: SummaryKey; label: string; signed?: boolean; highligh
   },
 ];
 
-type PlanLineRow = {
-  id: string;
-  executorId: string;
-  executorName: string;
-  executorCanOpenEstimate: boolean;
-  workTypeId: string;
-  workTypeName: string;
-  sourceType: string | null;
-  weeks: (string | null)[];
-  lineIds: (string | null)[];
-  comments: (string | null)[];
-};
+type DashboardProjection = ReturnType<typeof buildProjectDashboard>;
+type PlanLineRow = DashboardProjection["planLines"][number];
+type WorkTypeExpenseRow = DashboardProjection["workTypes"][number];
 
-type WorkTypeExpenseRow = {
-  id: string;
-  name: string;
-  weeks: number[];
-  factWeeks: number[];
-  executors: {
-    id: string;
-    name: string;
-    canOpenEstimate: boolean;
-    weeks: number[];
-  }[];
-};
-
-type DashboardData = {
+type DashboardData = DashboardProjection & {
   project: { id: string; name: string; status: string; client: string | null; responsible: string | null; cashflowInitial: number };
   year: number;
-  weeks: WeekHeader[];
-  summary: Record<SummaryKey | "expensePlan" | "overspend" | "paidWorks", number[]>;
-  workTypes: WorkTypeExpenseRow[];
-  planLines: PlanLineRow[];
   executors: { id: string; name: string; workTypeIds: string[] }[];
   availableWorkTypes: { id: string; name: string }[];
 };
@@ -235,6 +207,7 @@ function AddPlanLineDialog({
   onClose,
   projectId,
   year,
+  week,
   executors,
   workTypes,
   onCreated,
@@ -243,6 +216,7 @@ function AddPlanLineDialog({
   onClose: () => void;
   projectId: string;
   year: number;
+  week: number;
   executors: { id: string; name: string; workTypeIds: string[] }[];
   workTypes: { id: string; name: string }[];
   onCreated: () => void;
@@ -270,7 +244,7 @@ function AddPlanLineDialog({
     const res = await fetch(`/api/projects/${projectId}/spending-plan`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ executorId, workTypeId, year, week: 1, amount: 0 }),
+      body: JSON.stringify({ executorId, workTypeId, year, week, createOnly: true }),
     });
     setSaving(false);
     if (!res.ok) {
@@ -506,18 +480,24 @@ export function ProjectDashboardClient({ projectId, isAdmin, canManagePlan }: { 
     if (ids.length === 0) { setConfirmRow(null); return; }
     setDeletingRowId(pl.id);
     setConfirmRow(null);
-    await Promise.all(
-      ids.map(id =>
-        fetch(`/api/projects/${projectId}/spending-plan`, {
-          method: "DELETE",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ id }),
-        })
-      )
-    );
-    setDeletingRowId(null);
-    mutate();
-    toast.success("Строка плана удалена");
+    try {
+      const responses = await Promise.all(
+        ids.map(id =>
+          fetch(`/api/projects/${projectId}/spending-plan`, {
+            method: "DELETE",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ id }),
+          })
+        )
+      );
+      if (responses.every((response) => response.ok)) toast.success("Ручные записи плана удалены");
+      else toast.error("Не удалось удалить все ручные записи плана");
+    } catch {
+      toast.error("Не удалось удалить ручные записи плана");
+    } finally {
+      setDeletingRowId(null);
+      void mutate();
+    }
   }
 
   async function savePlanComment(
@@ -640,7 +620,6 @@ export function ProjectDashboardClient({ projectId, isAdmin, canManagePlan }: { 
   const activeCompareError =
     compareError?.key === compareRequestKey ? compareError.message : null;
   const currentISOWeek = getISOWeek(new Date());
-  const currentISOYear = getISOWeekYear(new Date());
 
   const visibleWeeks = React.useMemo(() => {
     if (!data) return [];
@@ -658,7 +637,9 @@ export function ProjectDashboardClient({ projectId, isAdmin, canManagePlan }: { 
 
   if (!data) return <div className="p-6 text-sm text-neutral-500">Загрузка…</div>;
 
-  const { project, summary, planLines: rawPlanLines, executors, availableWorkTypes } = data;
+  const { project, summary, planLines: rawPlanLines, executors, availableWorkTypes, firstEditableWeek } = data;
+  const canEditPlan = canManagePlan && panel === null && firstEditableWeek !== null;
+  const isPastPlanWeek = (week: number) => firstEditableWeek === null || week < firstEditableWeek;
   const workTypes = [...(data.workTypes ?? [])]
     .map((workType) => ({
       ...workType,
@@ -698,17 +679,7 @@ export function ProjectDashboardClient({ projectId, isAdmin, canManagePlan }: { 
     g.lines.sort((a, b) => compareExecutorNames(a.executorName, b.executorName));
   }
 
-  const planMismatchTone = (
-    plan: number,
-    fact: number,
-    week: number
-  ): "over" | "saved" | null => {
-    if (fact > plan) return "over";
-    const weekEnded =
-      year < currentISOYear || (year === currentISOYear && week < currentISOWeek);
-    if (plan > fact && weekEnded) return "saved";
-    return null;
-  };
+
 
   const compareWeekIndex = new Map(
     (compareData?.weeks ?? []).map((week, index) => [week.week, index])
@@ -1384,7 +1355,7 @@ export function ProjectDashboardClient({ projectId, isAdmin, canManagePlan }: { 
               </tr>
               {planExpanded && (
                 <>
-                  {visiblePlanGroups.length === 0 && !canManagePlan && (
+                  {visiblePlanGroups.length === 0 && !canEditPlan && (
                     <tr className="border-b border-neutral-100">
                       <td className={cn(stickyLbl, "font-normal text-neutral-400")}>Нет строк плана</td>
                       <td className={stickyTotal}>—</td>
@@ -1435,16 +1406,15 @@ export function ProjectDashboardClient({ projectId, isAdmin, canManagePlan }: { 
                             const v = group.weekTotals[idx] ?? 0;
                             const fact =
                               expenseWeeksByWorkType.get(group.workTypeId)?.[idx] ?? 0;
-                            const mismatchTone = planMismatchTone(v, fact, wh.week);
+                            const overspent = !isPastPlanWeek(wh.week) && fact > v;
                             return (
                               <td key={idx} className={cn(
                                 tdCls,
                                 wh?.week === currentISOWeek && year === currentYear ? "bg-blue-50 font-semibold" : wh?.week < currentISOWeek && year === currentYear ? "text-neutral-400 bg-neutral-50/40" : "",
-                                mismatchTone === "over" && "!text-red-600 font-semibold",
-                                mismatchTone === "saved" && "!text-green-600 font-semibold",
+                                overspent && "!text-red-600 font-semibold",
                                 planGroupCellChanged(group.workTypeId, group.weekTotals, wh.week) && CHANGED_CELL_CLASS
                               )}>
-                                {mismatchTone ? (
+                                {overspent ? (
                                   <button
                                     type="button"
                                     className="w-full cursor-pointer text-right tabular-nums hover:underline underline-offset-2"
@@ -1503,7 +1473,7 @@ export function ProjectDashboardClient({ projectId, isAdmin, canManagePlan }: { 
                                       <span className="text-neutral-500 text-[11px] truncate">{pl.executorName}</span>
                                     )}
                                   </div>
-                                  {canManagePlan && (
+                                  {canEditPlan && pl.lineIds.some(Boolean) && (
                                     <Button
                                       type="button"
                                       variant="ghost"
@@ -1533,13 +1503,14 @@ export function ProjectDashboardClient({ projectId, isAdmin, canManagePlan }: { 
                               {visibleWeekIndices.map((idx, vi) => {
                                 const wh = visibleWeeks[vi];
                                 const v = pl.weeks[idx] ?? null;
+                                const canEditWeek = canEditPlan && !isPastPlanWeek(wh.week);
                                 return (
                                   <td key={idx} className={cn(
                                     "p-0 text-right border-r border-neutral-100 last:border-0",
                                     wh?.week === currentISOWeek && year === currentYear ? "bg-blue-50" : wh?.week < currentISOWeek && year === currentYear ? "bg-neutral-50/40" : "",
-                                    !canManagePlan && planLineCellChanged(pl, wh.week) && CHANGED_CELL_CLASS
+                                    !canEditWeek && planLineCellChanged(pl, wh.week) && CHANGED_CELL_CLASS
                                   )}>
-                                    {canManagePlan ? (
+                                    {canEditWeek ? (
                                       <CashflowCommentCell
                                         meta={{
                                           text: pl.comments?.[idx] ?? "",
@@ -1571,7 +1542,7 @@ export function ProjectDashboardClient({ projectId, isAdmin, canManagePlan }: { 
                                         />
                                       </CashflowCommentCell>
                                     ) : (
-                                      <span className="text-xs tabular-nums">
+                                      <span className="text-xs tabular-nums" title={pl.comments[idx] ?? undefined}>
                                         {planCellDisplay(v)}
                                       </span>
                                     )}
@@ -1584,7 +1555,7 @@ export function ProjectDashboardClient({ projectId, isAdmin, canManagePlan }: { 
                       </React.Fragment>
                     );
                   })}
-                  {canManagePlan && (
+                  {canEditPlan && (
                     <tr className="border-b border-neutral-100 hover:bg-neutral-50/50">
                       <td className={cn(stickyLbl, "font-normal py-1.5")}>
                         <Button
@@ -1630,12 +1601,13 @@ export function ProjectDashboardClient({ projectId, isAdmin, canManagePlan }: { 
         />
       </CollapsibleSection>
 
-      {addOpen && (
+      {addOpen && canEditPlan && (
         <AddPlanLineDialog
           open={addOpen}
           onClose={() => setAddOpen(false)}
           projectId={projectId}
           year={year}
+          week={firstEditableWeek}
           executors={executors}
           workTypes={availableWorkTypes}
           onCreated={() => mutate()}
@@ -1652,7 +1624,7 @@ export function ProjectDashboardClient({ projectId, isAdmin, canManagePlan }: { 
                   <span className="font-medium">{confirmRow.executorName}</span>
                   {" / "}{confirmRow.workTypeName}
                   <br />
-                  Будут удалены все {confirmRow.lineIds.filter(Boolean).length} записей по неделям для этой строки. Действие необратимо.
+                  Будут удалены ручные записи за текущую и будущие недели ({confirmRow.lineIds.filter(Boolean).length}). Прошедшие недели не изменятся.
                 </>
               )}
             </AlertDialogDescription>

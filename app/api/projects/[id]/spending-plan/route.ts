@@ -9,7 +9,7 @@ import {
   spendingPlanCommentActivityId,
 } from "@/lib/comment-history";
 import { withSerializableTransaction } from "@/lib/services/entity-numbering";
-import { mergeSpendingPlanValues } from "@/lib/spending-plan";
+import { firstEditableSpendingPlanWeek, mergeSpendingPlanValues } from "@/lib/spending-plan";
 import {
   captureCashflowCommentValues,
   logCashflowCommentValueChanges,
@@ -24,6 +24,15 @@ function canManage(user: Awaited<ReturnType<typeof getSessionUser>>, project: { 
   return project.responsibleUserId === user.id;
 }
 
+function isPastPlanWeek(year: number, week: number) {
+  const firstEditableWeek = firstEditableSpendingPlanWeek(year);
+  return firstEditableWeek === null || week < firstEditableWeek;
+}
+
+function pastWeekResponse() {
+  return NextResponse.json({ error: "План прошедших недель рассчитывается из смет" }, { status: 409 });
+}
+
 const upsertSchema = z.object({
   executorId: z.string().min(1),
   workTypeId: z.string().min(1),
@@ -32,7 +41,8 @@ const upsertSchema = z.object({
   amount: z.number().min(0).optional(),
   comment: z.string().max(2000).nullable().optional(),
   sourceType: z.string().nullable().optional(),
-}).refine((data) => data.amount !== undefined || data.comment !== undefined, {
+  createOnly: z.literal(true).optional(),
+}).refine((data) => data.createOnly || data.amount !== undefined || data.comment !== undefined, {
   message: "Укажите сумму или комментарий",
 });
 
@@ -51,7 +61,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
   const parsed = upsertSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "Validation", details: parsed.error.flatten() }, { status: 422 });
 
-  const { executorId, workTypeId, year, week, amount, comment, sourceType } = parsed.data;
+  const { executorId, workTypeId, year, week, amount, comment, sourceType, createOnly } = parsed.data;
+  if (isPastPlanWeek(year, week)) return pastWeekResponse();
   const cashflowCommentValues = await captureCashflowCommentValues();
 
   const { line, action, changes, collapsedDuplicates } = await withSerializableTransaction(async (tx) => {
@@ -61,6 +72,9 @@ export async function POST(req: NextRequest, { params }: Ctx) {
     });
     const existing = existingRows[0];
 
+    if (existing && createOnly) {
+      return { line: existing, action: null, changes: {}, collapsedDuplicates: 0 };
+    }
     if (existing) {
       const merged = mergeSpendingPlanValues(existingRows, {
         amount,
@@ -116,6 +130,8 @@ export async function POST(req: NextRequest, { params }: Ctx) {
       collapsedDuplicates: 0,
     };
   });
+
+  if (!action) return NextResponse.json(line);
 
   const commentEntityId = spendingPlanCommentActivityId({
     projectId,
@@ -173,8 +189,13 @@ export async function DELETE(req: NextRequest, { params }: Ctx) {
   const parsed = deleteSchema.safeParse(body);
   if (!parsed.success) return NextResponse.json({ error: "Validation" }, { status: 422 });
 
+  const where = { id: parsed.data.id, projectId };
+  const line = await prisma.spendingPlanLine.findUnique({ where, select: { year: true, week: true } });
+  if (!line) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (isPastPlanWeek(line.year, line.week)) return pastWeekResponse();
+
   const cashflowCommentValues = await captureCashflowCommentValues();
-  await prisma.spendingPlanLine.delete({ where: { id: parsed.data.id } });
+  await prisma.spendingPlanLine.delete({ where });
   await logCashflowCommentValueChanges(cashflowCommentValues, user.id);
   return NextResponse.json({ ok: true });
 }

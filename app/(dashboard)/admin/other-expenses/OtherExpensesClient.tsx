@@ -484,6 +484,7 @@ export function OtherExpensesClient({ stateScope, isAdmin, userId, executorId, p
   const [fResponsible, setFResponsible] = useState<string[]>([]);
   const [fWorkStatus, setFWorkStatus] = useState<string[]>([]);
   const [fPayStatus, setFPayStatus] = useState<string[]>([]);
+  const [fBank, setFBank] = useState<string[]>([]);
   const [overdueOnly, setOverdueOnly] = useState(false);
   const [sort, setSort] = useState<{ field: SortField; dir: SortDir } | null>(null);
   const overdueTotal = React.useMemo(
@@ -498,17 +499,16 @@ export function OtherExpensesClient({ stateScope, isAdmin, userId, executorId, p
   const hasActiveFilters =
     fMonth.length > 0 || fPayWeek.length > 0 || fProject.length > 0 ||
     fExecutor.length > 0 || fWorkType.length > 0 || fResponsible.length > 0 ||
-    fWorkStatus.length > 0 || fPayStatus.length > 0 || overdueOnly;
+    fWorkStatus.length > 0 || fPayStatus.length > 0 || fBank.length > 0 || overdueOnly;
   const resetFilters = () => {
     setFMonth([]); setFPayWeek([]); setFProject([]); setFExecutor([]);
-    setFWorkType([]); setFResponsible([]); setFWorkStatus([]); setFPayStatus([]); setOverdueOnly(false);
+    setFWorkType([]); setFResponsible([]); setFWorkStatus([]); setFPayStatus([]); setFBank([]); setOverdueOnly(false);
   };
   const showOverdue = () => {
     // Агрегат считается по всем строкам, поэтому выбираем все доступные годы:
     // в таблице остаются все и только записи, учтённые в сумме.
     setFYear(Array.from(new Set(rows.map((row) => String(row.executionYear)))));
-    setFMonth([]); setFPayWeek([]); setFProject([]); setFExecutor([]);
-    setFWorkType([]); setFResponsible([]); setFWorkStatus([]); setFPayStatus([]);
+    resetFilters();
     setOverdueOnly(true);
   };
 
@@ -522,6 +522,7 @@ export function OtherExpensesClient({ stateScope, isAdmin, userId, executorId, p
     { stateKey: "fResponsible", param: "responsible", kind: "array", value: fResponsible, defaultValue: [], setValue: setFResponsible },
     { stateKey: "fWorkStatus", param: "workStatus", kind: "array", value: fWorkStatus, defaultValue: [], setValue: setFWorkStatus },
     { stateKey: "fPayStatus", param: "payStatus", kind: "array", value: fPayStatus, defaultValue: [], setValue: setFPayStatus },
+    { stateKey: "fBank", param: "bank", kind: "array", value: fBank, defaultValue: [], setValue: setFBank },
     { stateKey: "overdueOnly", param: "overdue", kind: "boolean", value: overdueOnly, defaultValue: false, setValue: setOverdueOnly },
   ]);
 
@@ -537,6 +538,7 @@ export function OtherExpensesClient({ stateScope, isAdmin, userId, executorId, p
       fResponsible,
       fWorkStatus,
       fPayStatus,
+      fBank,
       overdueOnly,
       sort,
     },
@@ -557,6 +559,7 @@ export function OtherExpensesClient({ stateScope, isAdmin, userId, executorId, p
       fResponsible,
       fWorkStatus,
       fPayStatus,
+      fBank,
       overdueOnly,
       sort,
     },
@@ -647,6 +650,11 @@ export function OtherExpensesClient({ stateScope, isAdmin, userId, executorId, p
       matches: (row, values) => !values.length || values.includes(row.paymentStatus ?? "__empty__"),
       values: (row) => [row.paymentStatus ?? "__empty__"],
     },
+    {
+      key: "bank", value: fBank, setValue: setFBank,
+      matches: (row, values) => !values.length || values.includes(row.bankAccountId ?? "__empty__"),
+      values: (row) => [row.bankAccountId ?? "__empty__"],
+    },
   ]);
 
   const monthOptions = React.useMemo(() => {
@@ -683,6 +691,18 @@ export function OtherExpensesClient({ stateScope, isAdmin, userId, executorId, p
     [rows, compatibleValues.executor]
   );
 
+  const bankOptions = React.useMemo(() => {
+    const options = Array.from(new Map(rows.flatMap((row) =>
+      row.bankAccount ? [[row.bankAccount.id, row.bankAccount.name] as const] : []
+    )).entries())
+      .filter(([value]) => compatibleValues.bank?.has(value))
+      .sort((a, b) => a[1].localeCompare(b[1], "ru"))
+      .map(([value, label]) => ({ value, label }));
+    return compatibleValues.bank?.has("__empty__")
+      ? [{ value: "__empty__", label: "Пусто" }, ...options]
+      : options;
+  }, [rows, compatibleValues.bank]);
+
   const filtered = React.useMemo(() => {
     let list = rows.filter(r => {
       if (fYear.length && !fYear.includes(String(r.executionYear))) return false;
@@ -696,6 +716,7 @@ export function OtherExpensesClient({ stateScope, isAdmin, userId, executorId, p
       if (fResponsible.length && !fResponsible.includes(r.responsibleExecutorId ?? "__empty__")) return false;
       if (fWorkStatus.length && !fWorkStatus.includes(r.workStatus)) return false;
       if (fPayStatus.length && !fPayStatus.includes(r.paymentStatus ?? "__empty__")) return false;
+      if (fBank.length && !fBank.includes(r.bankAccountId ?? "__empty__")) return false;
       if (overdueOnly && !isOverduePayment({
         status: r.paymentStatus,
         paidAt: r.paidAt,
@@ -707,7 +728,7 @@ export function OtherExpensesClient({ stateScope, isAdmin, userId, executorId, p
       list = [...list].sort((a, b) => compareOtherExpenses(a, b, sort.field, sort.dir));
     }
     return list;
-  }, [rows, fYear, fMonth, fPayWeek, fProject, fExecutor, fWorkType, fResponsible, fWorkStatus, fPayStatus, overdueOnly, sort]);
+  }, [rows, fYear, fMonth, fPayWeek, fProject, fExecutor, fWorkType, fResponsible, fWorkStatus, fPayStatus, fBank, overdueOnly, sort]);
 
   function handleSort(field: string, dir: SortDir) {
     setSort({ field: field as SortField, dir });
@@ -1124,7 +1145,13 @@ export function OtherExpensesClient({ stateScope, isAdmin, userId, executorId, p
             value={fPayStatus}
             onChange={setFPayStatus}
           />
-          <MoreFilters activeCount={fYear.length}>
+          <MoreFilters activeCount={fYear.length + fBank.length}>
+            <MultiSelectFilter
+              label="Источник перевода"
+              options={bankOptions}
+              value={fBank}
+              onChange={setFBank}
+            />
             <MultiSelectFilter
               label="Год"
               options={allYears

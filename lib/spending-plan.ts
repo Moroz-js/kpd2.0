@@ -1,3 +1,14 @@
+import { getISOWeek, getISOWeekYear, moscowDateKey } from "@/lib/iso-weeks";
+
+/** План за прошлые ISO-недели рассчитывается из смет. Граница — понедельник 00:00 МСК. */
+export function firstEditableSpendingPlanWeek(year: number, asOf = new Date()): number | null {
+  const [yyyy, mm, dd] = moscowDateKey(asOf).split("-").map(Number);
+  const moscowDay = new Date(yyyy, mm - 1, dd, 12);
+  const currentYear = getISOWeekYear(moscowDay);
+  if (year < currentYear) return null;
+  return year === currentYear ? getISOWeek(moscowDay) : 1;
+}
+
 export type SpendingPlanValue = {
   amount: number;
   comment: string | null;
