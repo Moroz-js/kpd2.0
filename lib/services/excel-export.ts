@@ -141,6 +141,17 @@ function addProjectRows(
   format?: string,
 ) {
   addSectionRow(sheet, title, weekCount);
+  writeProjectRows(sheet, projects, pick, weekCount, currentWeek, format);
+}
+
+function writeProjectRows(
+  sheet: ExcelJS.Worksheet,
+  projects: (CashflowProjectRow & { archived?: boolean })[],
+  pick: (project: CashflowProjectRow) => number[],
+  weekCount: number,
+  currentWeek: number | null,
+  format?: string,
+) {
   if (projects.length === 0) {
     const empty = sheet.addRow(["Нет данных", null, ...Array.from({ length: weekCount }, () => null)]);
     styleLabel(empty.getCell(1), { muted: true });
@@ -149,10 +160,11 @@ function addProjectRows(
   for (const project of projects) {
     const values = pick(project);
     const muted = project.type !== "client";
-    const row = sheet.addRow([project.name, sum(values), ...values]);
+    const total = sum(values);
+    const row = sheet.addRow([project.archived ? `${project.name} (архивный)` : project.name, total, ...values]);
     styleLabel(row.getCell(1), { muted });
-    styleMoney(row.getCell(2), sum(values), { bold: true, muted, format });
-    writeWeekValues(row, values, currentWeek, { muted, format });
+    styleMoney(row.getCell(2), total, { bold: true, muted, format, danger: project.archived && total !== 0 });
+    writeWeekValues(row, values, currentWeek, { muted, format, dangerZero: project.archived });
   }
 }
 
@@ -220,10 +232,22 @@ function writeCashflowSheet(workbook: ExcelJS.Workbook, name: string, data: Cash
   addSummary("Проектные расходы", data.aggregates.projectExpenses);
   addSummary("Непроектные расходы", data.aggregates.nonProjectExpenses);
 
+  const unallocated = data.aggregates.unallocatedCommonExpenses;
+  if (unallocated?.some(Boolean)) addSummary("Общепроектные (не распределены)", unallocated);
   const allProjects = [...data.externalProjects, ...data.internalProjects];
-  addProjectRows(sheet, "План расходов из дашбордов проектов", allProjects, (project) => project.plan, weeks.length, currentWeek, format);
-  addProjectRows(sheet, "План-факт расходов из работ", allProjects, (project) => project.iw, weeks.length, currentWeek, format);
-  addProjectRows(sheet, "План доходов", allProjects, (project) => project.charges, weeks.length, currentWeek, format);
+  const common = data.commonExpenseProjects ?? [];
+  for (const [key, label] of [["plan", "План расходов из дашбордов проектов"], ["iw", "План-факт расходов из работ"]] as const) {
+    addSectionRow(sheet, label, weeks.length);
+    if (allProjects.length || !common.length) writeProjectRows(sheet, allProjects, (project) => project[key], weeks.length, currentWeek, format);
+    if (common.length) {
+      const someUnallocated = common.some((source) => source[key].some((amount, i) => amount && !data.commonExpenseWindows?.[i]));
+      addSectionRow(sheet, someUnallocated ? "Общепроектные: распределённые суммы исключены из итогов" :
+        "Не входят в итоги — учтены через распределённые доли в проектах", weeks.length);
+      writeProjectRows(sheet, common, (project) => project[key], weeks.length, currentWeek, format);
+    }
+  }
+  addProjectRows(sheet, "План доходов", [...allProjects, ...common.filter((project) => !project.archived || project.charges.some(Boolean))],
+    (project) => project.charges, weeks.length, currentWeek, format);
 
   sheet.getColumn(1).width = 42;
   sheet.getColumn(2).width = 12;
@@ -264,7 +288,7 @@ function uniqueSheetName(name: string, used: Set<string>) {
 }
 
 function writeProjectSheet(sheet: ExcelJS.Worksheet, project: ProjectWorkbookSheet, caption: string) {
-  const { weeks, summary, workTypes, planLines, firstEditableWeek } = project.dashboard;
+  const { weeks, summary, workTypes, planLines, commonExpenses, firstEditableWeek } = project.dashboard;
   sheet.columns = [{ width: 42 }, { width: 12 }, ...weeks.map(() => ({ width: 9 }))];
   sheet.addRow([project.name]);
   sheet.addRow([caption]);
@@ -280,6 +304,15 @@ function writeProjectSheet(sheet: ExcelJS.Worksheet, project: ProjectWorkbookShe
 
   const addRow = (label: string, values: number[], opts?: MetricStyle) =>
     addMetricRow(sheet, label, values, firstEditableWeek, { format: MONEY, ...opts });
+  function addCommonExpenses(key: "estimate" | "plan") {
+    const lines = commonExpenses.filter((source) => !source.archived || source[key].some(Boolean));
+    if (!lines.length) return;
+    addRow("Общепроектные расходы", weeks.map((_, i) => sum(lines.map((source) => source[key][i]))));
+    for (const source of lines) {
+      addRow(source.archived ? `${source.shortName} (архивный)` : source.shortName, source[key],
+        { italic: false, dangerZero: source.archived });
+    }
+  }
   addSectionRow(sheet, "Сводка", weeks.length);
   addRow("Кэшфлоу (нараст.)", summary.cashflow, { total: project.openingBalance });
   addRow("Доход, факт+план", summary.incomePlanFact);
@@ -294,6 +327,7 @@ function writeProjectSheet(sheet: ExcelJS.Worksheet, project: ProjectWorkbookShe
   for (const article of [...workTypes].sort((a, b) => a.name.localeCompare(b.name, "ru"))) {
     addRow(article.name, article.weeks, { italic: false });
   }
+  addCommonExpenses("estimate");
 
   addSectionRow(sheet, "План-фикс расходов по статьям", weeks.length);
   addRow("Итого по статьям", summary.expensePlan);
@@ -309,6 +343,7 @@ function writeProjectSheet(sheet: ExcelJS.Worksheet, project: ProjectWorkbookShe
   for (const article of [...articles.values()].sort((a, b) => a.name.localeCompare(b.name, "ru"))) {
     addRow(article.name, article.totals, { italic: false });
   }
+  addCommonExpenses("plan");
 }
 
 export async function buildCashflowComparisonWorkbook(

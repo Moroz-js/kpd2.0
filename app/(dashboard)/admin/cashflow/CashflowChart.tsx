@@ -20,6 +20,7 @@ import { useComparison } from "@/components/ComparisonProvider";
 import { ALL_PROJECTS, cashflowChartRequest, isCashflowId, type CashflowView } from "./cashflow-view";
 import { CashflowWeekComparison, type ChartSeries, type WeekHeader } from "./CashflowWeekComparison";
 import { CashflowExcelDownload } from "./CashflowExcelDownload";
+import { CashflowPeriodComparison } from "./CashflowPeriodComparison";
 import { fetchCashflowJson } from "./cashflow-fetch";
 import { isoWeekStart, toLocalDateString } from "@/lib/iso-weeks";
 import { snapshotLabel, type SnapshotOption } from "@/lib/snapshots/labels";
@@ -91,6 +92,7 @@ function ChartTooltip({
 export function CashflowChart({ view, update, currentISOWeek, currentISOYear }: Props) {
   const { mode, projectId, showDP, showBudget, showFromStart } = view;
   const [selectedWeek, setSelectedWeek] = React.useState<{ url: string; label: string } | null>(null);
+  const [comparePeriod, setComparePeriod] = React.useState(false);
   const comparison = useComparison();
   const catalog = useSWR<{ snapshots: SnapshotOption[] }>("/api/cashflow/snapshots", fetchCashflowJson);
   const snapshots = catalog.data?.snapshots;
@@ -229,6 +231,13 @@ export function CashflowChart({ view, update, currentISOWeek, currentISOYear }: 
               />
             </div>
           )}
+          {sourceB !== null && (
+            <Button type="button" size="sm" variant="outline" className="h-8 text-xs"
+              disabled={!seriesA || !seriesB || !comparisonWeeks.length || !!displayError}
+              onClick={() => setComparePeriod(true)}>
+              Сравнить период
+            </Button>
+          )}
           <SearchableSelect
             value={projectId}
             onValueChange={(id) => { if (isCashflowId(id)) update({ projectId: id }); }}
@@ -314,6 +323,13 @@ export function CashflowChart({ view, update, currentISOWeek, currentISOYear }: 
           {showBudget && seriesB && <Bar dataKey="budgetB" name="Сметы B" fill={COLORS.budget} radius={[2, 2, 0, 0]} onClick={barClick} />}
         </BarChart>
       </ResponsiveContainer>
+      )}
+      {comparePeriod && seriesA && seriesB && comparisonWeeks.length > 0 && (
+        <CashflowPeriodComparison
+          key={request.url} weeks={comparisonWeeks} current={{ year: currentISOYear, week: currentISOWeek }}
+          seriesA={seriesA} seriesB={seriesB} projectId={projectId === ALL_PROJECTS ? undefined : projectId}
+          onClose={() => setComparePeriod(false)}
+        />
       )}
       {weekDetails && seriesA && seriesB && (
         <CashflowWeekComparison

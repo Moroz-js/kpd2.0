@@ -2,6 +2,8 @@ import { isoWeekStart, isoWeeksOfYear } from "@/lib/iso-weeks";
 import { buildProjectCashflow, projectChargeWeek } from "@/lib/project-cashflow";
 import { compareExecutorNames } from "@/lib/executor-names";
 import { firstEditableSpendingPlanWeek } from "@/lib/spending-plan";
+import { cashflowPaymentWeek } from "@/lib/cashflow-weeks.mjs";
+import type { DashboardCommonExpense } from "@/lib/common-expenses.mjs";
 
 type PlanArticle = {
   executorId: string;
@@ -55,7 +57,7 @@ const monthName = new Intl.DateTimeFormat("ru-RU", { month: "short" });
 
 /** One projection for the project dashboard and its Excel sheet. Never writes back to the spending plan. */
 export function buildProjectDashboard({
-  year, asOf, openingBalance, expenses, charges, planLines,
+  year, asOf, openingBalance, expenses, charges, planLines, commonExpenses = [],
 }: {
   year: number;
   asOf: Date;
@@ -63,6 +65,7 @@ export function buildProjectDashboard({
   expenses: ProjectDashboardExpense[];
   charges: ProjectDashboardCharge[];
   planLines: ProjectDashboardPlanLine[];
+  commonExpenses?: DashboardCommonExpense[];
 }) {
   const weeks = isoWeeksOfYear(year);
   const zeroes = () => weeks.map(() => 0);
@@ -106,7 +109,7 @@ export function buildProjectDashboard({
   const paidWorks = zeroes();
   const workTypeMap = new Map<string, WorkTypeExpense>();
   for (const item of expenses) {
-    const period = projectChargeWeek(item.plannedPayAt, item.paidAt);
+    const period = cashflowPaymentWeek(item.paidAt, item.plannedPayAt);
     if (period?.year !== year) continue;
     const index = period.week - 1;
     expenseTotals[index] += item.amount;
@@ -149,6 +152,13 @@ export function buildProjectDashboard({
   }
 
   const expensePlan = weeks.map((week, index) => isPast(week) ? expenseTotals[index] : manualPlan[index]);
+  for (const row of commonExpenses) {
+    weeks.forEach((_, index) => {
+      expenseTotals[index] += row.estimate[index];
+      paidWorks[index] += row.paid[index];
+      expensePlan[index] += row.plan[index];
+    });
+  }
   const cashflow = buildProjectCashflow(weeks, openingBalance, (w) => incomePlanFact[w - 1], (w) => expensePlan[w - 1]);
   let cumulative = 0;
   const incomeCumulative = incomePlanFact.map((value) => cumulative += value);
@@ -170,5 +180,6 @@ export function buildProjectDashboard({
       executors: [...executorMap.values()].sort((a, b) => compareExecutorNames(a.name, b.name)),
     })),
     planLines: [...planGroupMap.values()],
+    commonExpenses,
   };
 }

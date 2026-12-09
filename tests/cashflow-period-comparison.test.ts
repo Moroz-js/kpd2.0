@@ -1,0 +1,91 @@
+import { describe, expect, it } from "vitest";
+import { cashflowDifference, cashflowPeriodWeeks, compareCashflowPeriod } from "@/lib/cashflow-period-comparison";
+import { filterCashflowCharges, readCashflowChargeFilter } from "@/lib/cashflow-charge-filter";
+import { cashflowCurrentWeek } from "@/lib/cashflow-weeks.mjs";
+import { buildCashflowChartData } from "@/lib/services/cashflow-chart";
+import { buildCashflowRange } from "@/lib/services/cashflow";
+import { snapshotCashflowTables } from "@/lib/snapshots/cashflow-projection.mjs";
+
+const dates = ["2026-12-24T12:00:00Z", "2026-12-29T12:00:00Z", "2027-01-04T12:00:00Z"];
+const range = { fromYear: 2026, fromMonth: 12, toYear: 2027, toMonth: 1 };
+const asOfA = new Date("2026-12-28T20:59:59Z");
+const asOfB = new Date("2027-01-03T21:00:00Z");
+const period = [{ year: 2026, week: 52 }, { year: 2026, week: 53 }, { year: 2027, week: 1 }];
+const tables = {
+  Project: [
+    { id: "p", name: "Проект", status: "active", type: "client" },
+    { id: "old", name: "Архив", status: "archived", type: "client" },
+  ],
+  Order: [{ id: "o", projectId: "p" }],
+  Charge: dates.map((date, i) => ({ id: `c${i}`, orderId: "o", paidAt: null, paidPlanAt: date, amount: 100 + i })),
+  Work: [
+    { projectId: "p", paidAt: dates[0], plannedPayAt: null, amount: 60, workStatus: "paid" },
+    { projectId: "old", paidAt: dates[1], plannedPayAt: null, amount: 15, workStatus: "paid" },
+  ],
+  SpendingPlanLine: [{ projectId: "p", year: 2026, week: 53, amount: 50 }],
+  CashflowOpeningBalance: [{ year: 2026, amount: 1000 }],
+  CashflowManualBalance: [{ year: 2026, week: 51, amount: 500 }],
+};
+
+const charts = () => [asOfA, asOfB].map((date) => buildCashflowChartData(tables, range, date, true)) as [
+  ReturnType<typeof buildCashflowChartData>, ReturnType<typeof buildCashflowChartData>,
+];
+
+describe("KD-405 — период кэшфлоу", () => {
+  it.each([1, 3])("берёт недельные числа двух источников без пересчёта на сегодня (%i нед.)", (length) => {
+    const [a, b] = charts();
+    const weeks = period.slice(3 - length);
+    const result = compareCashflowPeriod(a, b, weeks);
+    for (const [totals, asOf] of [[result.a, asOfA], [result.b, asOfB]] as const) {
+      const { weeks: tableWeeks, summary } = buildCashflowRange(snapshotCashflowTables(tables), range, asOf);
+      const indices = weeks.map((week) => tableWeeks.findIndex((item) => item.year === week.year && item.week === week.week));
+      expect(totals).toEqual({
+        balanceStartDP: summary.balanceStart[indices[0]],
+        balanceEndDP: summary.balanceEndDP[indices.at(-1)!],
+        income: indices.reduce((n, i) => n + summary.incomePlanFact[i], 0),
+        expenseDP: indices.reduce((n, i) => n + summary.expensePlanDP[i], 0),
+      });
+    }
+    expect(result.projects.reduce((n, row) => n + (row.expenseA ?? 0), 0)).toBe(result.a.expenseDP);
+    expect(result.projects.reduce((n, row) => n + (row.expenseB ?? 0), 0)).toBe(result.b.expenseDP);
+    if (length === 3) {
+      expect(result.a.expenseDP).toBe(110);
+      expect(result.b.expenseDP).toBe(75);
+      expect(result.projects.map(({ id, difference }) => [id, difference])).toEqual([["p", -50], ["old", 15]]);
+    }
+  });
+
+  it("различает нулевые числа и недоступную неделю", () => {
+    const [a, b] = charts();
+    const missing = { ...b, weeks: b.weeks.filter(({ year, week }) => !(year === 2026 && week === 53)) };
+    const result = compareCashflowPeriod(a, missing, period);
+    expect(Object.values(result.b)).toEqual([null, null, null, null]);
+    expect(result.projects[0].difference).toBeNull();
+    const same = compareCashflowPeriod(a, a, period);
+    expect(same.a).toEqual(same.b);
+    expect(same.projects.every(({ difference }) => difference === 0)).toBe(true);
+    expect(cashflowDifference(0, 0)).toBe(0);
+    expect(cashflowDifference(0, null)).toBeNull();
+  });
+
+  it("использует проект и сквозной диапазон недель в начислениях", () => {
+    const [a, b] = charts();
+    const query = new URLSearchParams("weekFrom=2026-52&weekTo=2027-01&project=p");
+    const filter = readCashflowChargeFilter(query)!;
+    const result = compareCashflowPeriod(a, b, period, "p");
+    expect(result.projects.map(({ id }) => id)).toEqual(["p"]);
+    expect(result.b.expenseDP).toBe(60);
+    expect(filterCashflowCharges(tables, filter).reduce((sum, row) => sum + Number(row.amount), 0)).toBe(result.b.income);
+    expect(readCashflowChargeFilter(new URLSearchParams("weekFrom=2027-01&weekTo=2026-52"))).toBeNull();
+    expect(readCashflowChargeFilter(new URLSearchParams("weekFrom=2026-52"))).toBeNull();
+  });
+
+  it("отбирает текущую и ранние недели по календарю, а не вычитанием номера недели", () => {
+    const chart = buildCashflowChartData(tables, { ...range, fromMonth: 10 }, asOfB, true);
+    const current = cashflowCurrentWeek(asOfB);
+    const { defaultIndex, earlyCount } = cashflowPeriodWeeks(chart.weeks, current);
+    expect(chart.weeks[defaultIndex]).toMatchObject({ year: 2027, week: 1 });
+    expect(chart.weeks[earlyCount]).toMatchObject({ year: 2026, week: 44 });
+    expect(cashflowCurrentWeek(new Date("2026-12-31T21:00:00Z"))).toEqual({ year: 2026, week: 53 });
+  });
+});

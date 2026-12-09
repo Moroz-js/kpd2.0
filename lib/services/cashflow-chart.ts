@@ -52,6 +52,9 @@ export function buildCashflowChartData(
       projects: projects.map(({ id, name }, index) => ({
         id, name,
         ...amounts((ledger) => ledger.comparisonProjects[index]),
+        ...(parts[0]?.ledger.comparisonProjects[index].standaloneExpenseDP && {
+          standaloneExpenseDP: concat((ledger) => ledger.comparisonProjects[index].standaloneExpenseDP!),
+        }),
       })),
     } : null,
   };

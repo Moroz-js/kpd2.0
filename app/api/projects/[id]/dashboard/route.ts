@@ -4,6 +4,8 @@ import { isAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { moscowDateKey } from "@/lib/iso-weeks";
 import { buildProjectDashboard } from "@/lib/project-dashboard";
+import { buildCommonExpenseAllocation, projectCommonExpenseRows } from "@/lib/common-expenses.mjs";
+import { loadCashflowExpenseInputs } from "@/lib/services/cashflow";
 import { hasPersonalSmeta } from "@/lib/executor-personal-estimate";
 import { compareExecutorNames } from "@/lib/executor-names";
 import {
@@ -72,7 +74,10 @@ export async function GET(req: NextRequest, { params }: Ctx) {
 
   const yearParam = req.nextUrl.searchParams.get("year");
   const year = yearParam ? parseInt(yearParam, 10) : Number(moscowDateKey(asOf).slice(0, 4));
-  const [works, otherExpenses, allCharges, planLines, executors, workTypes] = await Promise.all([
+  if (!Number.isInteger(year) || year < 2000 || year > 2200) {
+    return NextResponse.json({ error: "Некорректный год" }, { status: 400 });
+  }
+  const [works, otherExpenses, allCharges, planLines, executors, workTypes, commonExpenses] = await Promise.all([
     db.work.findMany({
       where: { projectId: id },
       include: { ...articleRelations, payment: { select: { paymentStatus: true } } },
@@ -93,6 +98,9 @@ export async function GET(req: NextRequest, { params }: Ctx) {
       select: { id: true, name: true, executorWorkTypes: { select: { workTypeId: true } } },
     }),
     db.workType.findMany({ where: { status: "active" }, select: { id: true, name: true } }),
+    project.type === "client" && project.status === "active"
+      ? loadCashflowExpenseInputs(db).then((inputs) => projectCommonExpenseRows(buildCommonExpenseAllocation(inputs, asOf), id, year))
+      : [],
   ]);
 
   const openingBalance = project.cashflowInitial ?? 0;
@@ -104,6 +112,7 @@ export async function GET(req: NextRequest, { params }: Ctx) {
       ...otherExpenses.map(withArticleLabels),
     ],
     planLines: planLines.map(withArticleLabels),
+    commonExpenses,
   });
 
   return NextResponse.json({

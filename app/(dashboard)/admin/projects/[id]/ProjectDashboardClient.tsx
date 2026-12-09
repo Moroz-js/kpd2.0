@@ -423,6 +423,8 @@ export function ProjectDashboardClient({ projectId, isAdmin, canManagePlan }: { 
 
   // Сворачиваемые секции ДП (localStorage)
   const [summaryExpanded, toggleSummary] = useSectionCollapsed("summary", true);
+  const [commonEstimatesExpanded, toggleCommonEstimates] = useSectionCollapsed("common-estimates");
+  const [commonPlanExpanded, toggleCommonPlan] = useSectionCollapsed("common-plan");
   const [expensesExpanded, toggleExpenses] = useSectionCollapsed("expenses", true);
   const [planExpanded, togglePlan] = useSectionCollapsed("plan", true);
   // Раскрытие видов работ внутри блоков (по умолчанию все свёрнуты)
@@ -895,6 +897,57 @@ export function ProjectDashboardClient({ projectId, isAdmin, canManagePlan }: { 
   const stickyTotalHdr = "sticky left-[200px] top-0 z-[44] bg-neutral-100 px-2 py-1 text-right text-xs font-semibold text-neutral-600 whitespace-nowrap min-w-[104px] border-r border-neutral-200 shadow-[1px_0_0_0_#e5e7eb]";
   const stickySectionCell = "sticky top-14 z-30 bg-neutral-50";
 
+  function renderCommonExpenses(key: "estimate" | "plan") {
+    const lines = data!.commonExpenses.filter((row) => !row.archived || row[key].some(Boolean));
+    if (!lines.length) return null;
+    const otherLines = new Map((compareData?.commonExpenses ?? []).map((row) => [row.id, row[key]]));
+    const expanded = key === "estimate" ? commonEstimatesExpanded : commonPlanExpanded;
+    const toggle = key === "estimate" ? toggleCommonEstimates : toggleCommonPlan;
+    const totals = data!.weeks.map((_, i) => lines.reduce((sum, row) => sum + row[key][i], 0));
+    const otherTotals = (compareData?.weeks ?? []).map((_, i) => [...otherLines.values()].reduce((sum, values) => sum + values[i], 0));
+    const money = (amount: number) => formatMoneyWhole(amount);
+    const changed = (v: number, other: number | undefined) => valueChanged(money(v), other === undefined ? undefined : money(other));
+    const renderAmounts = (values: number[], other?: number[], archived?: boolean) => (
+      <>
+        <td className={cn(stickyTotal, other && changed(rowTotal(values), rowTotal(other)) && CHANGED_CELL_CLASS,
+          archived && rowTotal(values) !== 0 && "text-red-700")}>{money(rowTotal(values))}</td>
+        {visibleWeekIndices.map((index, i) => (
+          <td key={index} className={cn(tdCls,
+            visibleWeeks[i].week === currentISOWeek && year === currentYear && "bg-blue-50",
+            changed(values[index], other ? numberAtWeek(other, visibleWeeks[i].week) : undefined) && CHANGED_CELL_CLASS,
+            archived && values[index] !== 0 && "text-red-700")}>{money(values[index])}</td>
+        ))}
+      </>
+    );
+    const shown = onlyChanges && compareReady ? lines.filter((row) => {
+      const other = otherLines.get(row.id);
+      return !other || changed(rowTotal(row[key]), rowTotal(other)) || visibleWeekIndices.some((index, i) =>
+        changed(row[key][index], numberAtWeek(other, visibleWeeks[i].week)));
+    }) : lines;
+    if (!shown.length && onlyChanges && compareReady && !changed(rowTotal(totals), rowTotal(otherTotals)) &&
+      !visibleWeekIndices.some((index, i) => changed(totals[index], numberAtWeek(otherTotals, visibleWeeks[i].week)))) return null;
+    return (
+      <>
+        <tr className="border-b bg-neutral-50">
+          <td className={cn(stickyLbl, "bg-neutral-50")}>
+            <button type="button" aria-expanded={expanded} className="inline-flex items-center gap-1" onClick={toggle}>
+              <SectionChevron expanded={expanded} />Общепроектные расходы
+            </button>
+          </td>
+          {renderAmounts(totals, compareReady ? otherTotals : undefined)}
+        </tr>
+        {expanded && shown.map((row) => (
+          <tr key={row.id} className="border-b" title="Рассчитывается автоматически">
+            <td className={cn(stickyLbl, "whitespace-normal pl-7 font-normal")}>
+              {row.shortName}{row.archived && <span className="ml-1 rounded bg-red-50 px-1 text-red-700">архивный</span>}
+            </td>
+            {renderAmounts(row[key], otherLines.get(row.id), row.archived)}
+          </tr>
+        ))}
+      </>
+    );
+  }
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -1148,7 +1201,7 @@ export function ProjectDashboardClient({ projectId, isAdmin, canManagePlan }: { 
               </tr>
               {expensesExpanded && (
                 <>
-                  {visibleWorkTypes.length === 0 && (
+                  {visibleWorkTypes.length === 0 && data.commonExpenses.length === 0 && (
                     <tr>
                       <td className={stickyLbl}>—</td>
                       <td className={stickyTotal}>—</td>
@@ -1267,6 +1320,7 @@ export function ProjectDashboardClient({ projectId, isAdmin, canManagePlan }: { 
                       </React.Fragment>
                     );
                   })}
+                  {renderCommonExpenses("estimate")}
                 </>
               )}
 
@@ -1555,6 +1609,7 @@ export function ProjectDashboardClient({ projectId, isAdmin, canManagePlan }: { 
                       </React.Fragment>
                     );
                   })}
+                  {renderCommonExpenses("plan")}
                   {canEditPlan && (
                     <tr className="border-b border-neutral-100 hover:bg-neutral-50/50">
                       <td className={cn(stickyLbl, "font-normal py-1.5")}>

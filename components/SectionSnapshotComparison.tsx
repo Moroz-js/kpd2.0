@@ -1201,6 +1201,7 @@ export function SectionSnapshotComparison({
   } | null>(null);
   const diff = result?.diff ?? null;
   const chargeWeek = chargeFilter ? cashflowChargeWeekKey(chargeFilter.year, chargeFilter.week) : null;
+  const chargeEnd = chargeFilter?.end ? cashflowChargeWeekKey(chargeFilter.end.year, chargeFilter.end.week) : null;
   const chargeProject = chargeFilter?.projectId ?? null;
   const [model, setModel] = React.useState("");
   const [error, setError] = React.useState("");
@@ -1214,7 +1215,12 @@ export function SectionSnapshotComparison({
   React.useEffect(() => {
     const controller = new AbortController();
     const query = new URLSearchParams({ sourceA, sourceB, section });
-    if (chargeWeek) query.set("week", chargeWeek);
+    if (chargeWeek && chargeEnd) {
+      query.set("weekFrom", chargeWeek);
+      query.set("weekTo", chargeEnd);
+    } else if (chargeWeek) {
+      query.set("week", chargeWeek);
+    }
     if (chargeProject) query.set("project", chargeProject);
     fetch(`/api/snapshots/compare?${query}`, { signal: controller.signal })
       .then((response) => response.json().then((payload) => ({ ok: response.ok, payload })))
@@ -1236,7 +1242,7 @@ export function SectionSnapshotComparison({
         setError(reason instanceof Error ? reason.message : "Не удалось загрузить сравнение");
       });
     return () => controller.abort();
-  }, [sourceA, sourceB, section, chargeWeek, chargeProject, config?.preferredModel, config?.rowModels]);
+  }, [sourceA, sourceB, section, chargeWeek, chargeEnd, chargeProject, config?.preferredModel, config?.rowModels]);
 
   React.useEffect(() => {
     if (!diff || !syncScroll) return;
@@ -1400,7 +1406,11 @@ export function SectionSnapshotComparison({
         </span>
         {chargeFilter && result?.chargeTotals && (
           <div className="flex flex-wrap items-center gap-2 text-xs text-neutral-600">
-            <span>Неделя оплаты {chargeFilter.week}/{String(chargeFilter.year).slice(-2)}</span>
+            <span>
+              {chargeFilter.end ? "Недели оплаты " : "Неделя оплаты "}
+              {chargeFilter.week}/{String(chargeFilter.year).slice(-2)}
+              {chargeFilter.end && `–${chargeFilter.end.week}/${String(chargeFilter.end.year).slice(-2)}`}
+            </span>
             {chargeProject && <span>{refName(refMaps, "project", chargeProject)}</span>}
             <span className="font-medium tabular-nums">Итого A {formatMoneyWhole(result.chargeTotals.A)} ₽</span>
             <span className="font-medium tabular-nums">Итого B {formatMoneyWhole(result.chargeTotals.B)} ₽</span>

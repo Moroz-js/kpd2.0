@@ -3,6 +3,7 @@ import { buildCashflowComparisonWorkbook } from "@/lib/services/excel-export";
 import { buildProjectDashboard, type ProjectDashboardExpense, type ProjectDashboardPlanLine } from "@/lib/project-dashboard";
 import type { CashflowRange } from "@/lib/cashflow-range";
 import { moscowDateKey } from "@/lib/iso-weeks";
+import { buildCommonExpenseAllocation, projectCommonExpenseRows } from "@/lib/common-expenses.mjs";
 import { snapshotCashflowTables } from "@/lib/snapshots/cashflow-projection.mjs";
 import type { SnapshotRecord } from "@/lib/snapshots/schema";
 
@@ -41,6 +42,7 @@ export async function buildCashflowComparisonExport(
   const filename = `Кэшфлоу_и_ДП_${businessDate}${timestamp}.xlsx`;
 
   const cashflow: CashflowTables = snapshotCashflowTables(tables);
+  const allocation = buildCommonExpenseAllocation(cashflow, asOf);
   const workTypes = new Map((tables.WorkType ?? []).map(({ id, name }) => [String(id), String(name)]));
   const withArticleName = <T extends { workTypeId: string }>(row: T) => ({
     ...row, workTypeName: workTypes.get(row.workTypeId) ?? "Не указан",
@@ -61,6 +63,7 @@ export async function buildCashflowComparisonExport(
         expenses: (expensesByProject.get(id) ?? []).map(withArticleName),
         planLines: (planByProject.get(id) ?? []).map(withArticleName),
         charges: chargesByProject.get(id) ?? [],
+        commonExpenses: projectCommonExpenseRows(allocation, id, year),
       }),
     };
   });
