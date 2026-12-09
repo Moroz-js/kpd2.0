@@ -232,8 +232,6 @@ function writeCashflowSheet(workbook: ExcelJS.Workbook, name: string, data: Cash
   addSummary("Проектные расходы", data.aggregates.projectExpenses);
   addSummary("Непроектные расходы", data.aggregates.nonProjectExpenses);
 
-  const unallocated = data.aggregates.unallocatedCommonExpenses;
-  if (unallocated?.some(Boolean)) addSummary("Общепроектные (не распределены)", unallocated);
   const allProjects = [...data.externalProjects, ...data.internalProjects];
   const common = data.commonExpenseProjects ?? [];
   for (const [key, label] of [["plan", "План расходов из дашбордов проектов"], ["iw", "План-факт расходов из работ"]] as const) {

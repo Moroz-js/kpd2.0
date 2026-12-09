@@ -171,7 +171,6 @@ type AggregateDef = { key: keyof Aggregates; label: string; bold: boolean };
 const AGGREGATE_DEFS: AggregateDef[] = [
   { key: "projectExpenses", label: "Проектные расходы", bold: true },
   { key: "nonProjectExpenses", label: "Непроектные расходы", bold: true },
-  { key: "unallocatedCommonExpenses", label: "Общепроектные (не распределены)", bold: true },
 ];
 
 function formatMoneyInput(n: number): string {
@@ -867,7 +866,7 @@ function CashflowTable({ range, showOldWeeks, onToggleOldWeeks, currentISOWeek, 
               {/* Aggregate rows */}
               {aggregates && AGGREGATE_DEFS.map(def => {
                 const arr = aggregates[def.key];
-                if (!arr || (def.key === "unallocatedCommonExpenses" && !arr.some(Boolean))) return null;
+                if (!arr) return null;
                 const total = rowTotal(arr);
                 return (
                   <tr key={`agg-${def.key}`} className="border-b border-neutral-100 hover:bg-neutral-50">
@@ -928,8 +927,8 @@ function CashflowTable({ range, showOldWeeks, onToggleOldWeeks, currentISOWeek, 
                         const amount = arr[idx] ?? 0;
                         const week = weeks[idx];
                         const window = data.commonExpenseWindows?.[idx] ?? null;
-                        const warning = source && !source.archived && amount !== 0 && (!window ||
-                          window.end.week !== week.week || window.end.year !== week.year);
+                        const warning = source && !source.archived && amount !== 0 && window &&
+                          (window.end.week !== week.week || window.end.year !== week.year);
                         return renderWeekCell(`project:${p.id}:${blockKey}`, idx, source && amount !== 0 ? (
                           <button type="button" className={cn("underline decoration-dotted underline-offset-2 hover:decoration-solid", !source.archived && "font-medium")}
                             aria-label={`Распределение: ${p.name}, неделя ${week.week}/${String(week.year).slice(-2)}, ${blockLabels[blockKey]}`}

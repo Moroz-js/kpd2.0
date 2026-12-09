@@ -51,7 +51,6 @@ export type CashflowYearData = {
     nonProjectExpenses: number[];
     taxes: number[];
     motivation: number[];
-    unallocatedCommonExpenses?: number[];
   };
   balanceInAccounts: (number | null)[];
   discrepancy: (number | null)[];
@@ -218,13 +217,9 @@ function formatCashflowYear(tables: CashflowTables, year: number, ledger: Cashfl
   const nonProjectExpenses = zero();
   const taxes = zero();
   const motivation = zero();
-  const unallocatedCommonExpenses = zero();
 
   for (let index = 0; index < weeksInYear; index += 1) {
     for (const project of externalProjects) projectExpenses[index] += project.plan[index];
-    if (!ledger.commonExpenseWindows[index]) {
-      for (const source of commonExpenseProjects) unallocatedCommonExpenses[index] += source.plan[index];
-    }
     for (const project of internalProjects) {
       if (project.id === taxesId) taxes[index] += project.plan[index];
       else if (project.id === motivationId) motivation[index] += project.plan[index];
@@ -250,7 +245,7 @@ function formatCashflowYear(tables: CashflowTables, year: number, ledger: Cashfl
     internalProjects,
     commonExpenseProjects,
     commonExpenseWindows: weeks.map((_, i) => ledger.commonExpenseWindows[i] ?? null),
-    aggregates: { projectExpenses, nonProjectExpenses, taxes, motivation, unallocatedCommonExpenses },
+    aggregates: { projectExpenses, nonProjectExpenses, taxes, motivation },
     balanceInAccounts,
     discrepancy,
     discrepancyDPFact,
@@ -359,7 +354,7 @@ export function buildCashflowRange(
     commonExpenseProjects: mergeProjects((data) => data.commonExpenseProjects ?? [])
       .filter((source) => !source.archived || source.plan.some(Boolean) || source.iw.some(Boolean)),
     commonExpenseWindows: concat((data) => data.commonExpenseWindows ?? []),
-    aggregates: { ...aggregates, unallocatedCommonExpenses: concat((data) => data.aggregates.unallocatedCommonExpenses ?? []) },
+    aggregates,
     balanceInAccounts: concat((data) => data.balanceInAccounts),
     discrepancy: concat((data) => data.discrepancy),
     discrepancyDPFact: concat((data) => data.discrepancyDPFact),

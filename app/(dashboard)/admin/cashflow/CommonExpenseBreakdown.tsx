@@ -32,7 +32,6 @@ export function CommonExpenseBreakdown({ detail, onClose }: { detail: CommonExpe
             {formatMoneyWhole(amount)} ₽{window && ` · Доли за недели ${weekLabel(window.start)}–${weekLabel(window.end)}`}
           </p>
           {fallback && <p className={warningClass}>В своём окне нет человеко-проектов. Взято распределение недели {weekLabel(window.end)}.</p>}
-          {!window && <p className={warningClass}>Нет человеко-проектов и подходящего предыдущего окна. Расход не распределён.</p>}
           {archived && <p className="text-xs text-neutral-600">Архивный проект: расходов по нему быть не должно.</p>}
         </DialogHeader>
         {window && (

@@ -80,10 +80,22 @@ describe("KD-404 — общепроектные расходы", () => {
     expect(future.distributions[0].shares.get("a")?.plan).toBe(300);
     const table = buildCashflowRange(snapshotCashflowTables(tables), range, asOf);
     const i = table.weeks.findIndex(({ year, week }) => year === 2026 && week === 44);
-    expect(table.aggregates.unallocatedCommonExpenses?.[i]).toBe(20);
+    expect(table.commonExpenseWindows?.[i]).toBeNull();
+    expect(table.commonExpenseProjects?.find(({ id }) => id === "book")?.plan[i]).toBe(20);
     expect(table.summary.expensePlanDP[i]).toBe(20);
     const chart = buildCashflowChartData(tables, range, asOf, true);
     expect(chart.comparison?.projects.find(({ id }) => id === "book")?.expenseDP[i]).toBe(20);
+  });
+
+  it("учитывает раннюю выставленную работу из Орбиты без изменения общих итогов", () => {
+    const original = buildCashflowRange(snapshotCashflowTables(tables), range, asOf);
+    const withHistory = { ...tables, Work: [...tables.Work, e("a", "2026-09-24", 0)] };
+    const cashflow = buildCashflowRange(snapshotCashflowTables(withHistory), range, asOf);
+    const i = cashflow.weeks.findIndex(({ year, week }) => year === 2026 && week === 44);
+    expect(cashflow.commonExpenseWindows?.[i]).toMatchObject({ end: { year: 2026, week: 44 }, total: 1 });
+    expect(cashflow.externalProjects.find(({ id }) => id === "a")?.plan[i]).toBe(20);
+    expect(cashflow.commonExpenseWindows?.slice(i + 1)).toEqual(original.commonExpenseWindows?.slice(i + 1));
+    expect(cashflow.summary).toEqual(original.summary);
   });
 
   it("перераспределяет при изменении Орбиты и не теряет копейки/отрицательные расходы", () => {
@@ -148,6 +160,7 @@ describe("KD-404 — общепроектные расходы", () => {
       return result;
     };
     expect(read(cashflow, "Расход (план-факт) из ДП", i + 3)).toEqual([460]);
+    expect(read(cashflow, "Общепроектные (не распределены)", 1)).toEqual([]);
     expect(read(project, "Общепроектные расходы", 49 + 2)).toEqual([300, 300]);
     expect(read(project, "Овердрафт (архивный)", 49 + 2)).toEqual([60, 60]);
   });
