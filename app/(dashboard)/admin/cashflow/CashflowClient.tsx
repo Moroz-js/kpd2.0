@@ -967,7 +967,7 @@ function CashflowTable({ range, showOldWeeks, onToggleOldWeeks, currentISOWeek, 
                         <tr className="border-y bg-neutral-50">
                           <td className={cn(stickyLbl, "whitespace-normal bg-neutral-50 text-neutral-600")}>
                             {unallocated ? "Общепроектные расходы" :
-                              "Не входят в итоги — учтены через распределённые доли в проектах"}
+                              "Не входят в итоги: распределены по клиентским проектам"}
                           </td>
                           <td colSpan={visibleWeeks.length + 1} />
                         </tr>
