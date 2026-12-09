@@ -2,6 +2,7 @@ import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { prisma } from "@/lib/db";
 import bcrypt from "bcryptjs";
+import { COMPANY_GUEST_ROLE } from "@/lib/company-cabinet-constants.mjs";
 import {
   assertLoginAllowed,
   clearLoginFailures,
@@ -60,6 +61,24 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           await registerLoginFailure(rateLimitKeys).catch(() => {});
           return null;
         }
+        let credentialVersion: number | undefined;
+        if (user.role === COMPANY_GUEST_ROLE) {
+          const guest = await prisma.companyGuest.findUnique({ where: { userId: user.id }, select: { credentialVersion: true } });
+          // Проверяем неизменность пароля при записи входа: сброс мог пройти после bcrypt.compare.
+          const login = guest && await prisma.companyGuest.updateMany({
+            where: {
+              userId: user.id, credentialVersion: guest.credentialVersion,
+              company: { status: "active" },
+              user: { role: COMPANY_GUEST_ROLE, isActive: true, password: user.password },
+            },
+            data: { lastLoginAt: new Date() },
+          });
+          if (!login?.count || !guest) {
+            await registerLoginFailure(rateLimitKeys).catch(() => {});
+            return null;
+          }
+          credentialVersion = guest.credentialVersion;
+        }
         await clearLoginFailures(rateLimitKeys).catch(() => {});
 
         const exec = user.executor;
@@ -68,6 +87,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           email: user.email,
           name: user.fullName,
           role: user.role,
+          credentialVersion,
           isSuperAdmin: user.isSuperAdmin,
           fullName: user.fullName,
           executorId: exec?.id ?? null,
@@ -90,6 +110,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
           role: string;
           isSuperAdmin?: boolean;
           fullName: string;
+          credentialVersion?: number;
           executorId: string | null;
           executorType?: string | null;
           email?: string;
@@ -98,6 +119,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         };
         token.sub = u.id;
         token.role = u.role;
+        token.credentialVersion = u.credentialVersion;
         token.isSuperAdmin = u.isSuperAdmin ?? false;
         token.fullName = u.fullName;
         token.executorId = u.executorId;
@@ -112,6 +134,7 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       if (session.user) {
         const u = session.user as unknown as Record<string, unknown>;
         u.role = token.role;
+        if (token.role === COMPANY_GUEST_ROLE) u.credentialVersion = token.credentialVersion;
         u.isSuperAdmin = token.isSuperAdmin;
         u.fullName = token.fullName;
         u.executorId = token.executorId;
@@ -149,6 +172,8 @@ export async function getSessionUser(): Promise<SessionUser | null> {
   if (!session?.user) return null;
 
   const u = session.user as Record<string, unknown>;
+  // Гостевой JWT никогда не становится сессией СУП, в том числе после повторного использования email.
+  if (u.role === COMPANY_GUEST_ROLE) return null;
   const email = typeof u.email === "string" ? u.email : null;
   const sessionId = typeof u.id === "string" ? u.id : null;
   if (!email && !sessionId) return null;
@@ -176,7 +201,7 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     },
   });
 
-  if (!dbUser?.isActive) return null;
+  if (!dbUser?.isActive || dbUser.role === COMPANY_GUEST_ROLE) return null;
   if (dbUser.executor && !dbUser.executor.accessEmail?.trim()) return null;
   if (dbUser.executor?.accessRevokedAt) return null;
   if (dbUser.executor?.status === "archived") return null;
@@ -202,4 +227,21 @@ export async function getSessionUser(): Promise<SessionUser | null> {
     isResponsible: isResponsibleFlag,
     responsibleActive,
   };
+}
+
+export async function getCompanyGuestSession() {
+  const session = await auth();
+  const user = session?.user as Record<string, unknown> | undefined;
+  if (user?.role !== COMPANY_GUEST_ROLE || typeof user.id !== "string" || typeof user.credentialVersion !== "number") {
+    return null;
+  }
+  return prisma.companyGuest.findFirst({
+    where: {
+      userId: user.id,
+      credentialVersion: user.credentialVersion,
+      company: { status: "active" },
+      user: { role: COMPANY_GUEST_ROLE, isActive: true },
+    },
+    select: { userId: true, companyId: true },
+  });
 }

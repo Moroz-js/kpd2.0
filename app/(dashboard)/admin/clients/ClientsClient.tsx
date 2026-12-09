@@ -19,7 +19,7 @@ import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { SortableHead } from "@/components/ui-custom/SortableHead";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Input } from "@/components/ui/input";
+import { SearchableSelect } from "@/components/ui/searchable-select";
 import { Label } from "@/components/ui/label";
 import { DepartmentCombobox } from "@/components/ui-custom/DepartmentCombobox";
 import { cn } from "@/lib/utils";
@@ -31,11 +31,13 @@ import {
 import { useUrlSyncedFilters } from "@/lib/useUrlSyncedFilters";
 import { useCompatibleFilterOptions } from "@/lib/useCompatibleFilterOptions";
 import { LinkedCounterpartiesSection } from "../counterparties/LinkedCounterpartiesSection";
+import { ClientsTabs } from "./ClientsTabs";
 
 type Row = {
   id: string;
   name: string;
   company: string;
+  companyId: string | null;
   department: string;
   status: string;
   projects: { id: string; name: string }[];
@@ -190,6 +192,7 @@ export function ClientsClient() {
         }
       />
 
+      <ClientsTabs />
       <div className="flex flex-wrap items-center gap-2 mb-4">
         <FilterResetButton active={hasActiveFilters} onClick={resetFilters} />
         <MultiSelectFilter
@@ -360,7 +363,16 @@ function ClientEditDialog({
   const [dialogTab, setDialogTab] = React.useState<"settings" | "counterparties">(
     row ? initialTab : "settings"
   );
-  const [company, setCompany] = React.useState(row?.company ?? "");
+  const [companyId, setCompanyId] = React.useState(row?.companyId ?? "");
+  const { data: companies, isLoading: companiesLoading } = useSWR<{ id: string; name: string; status: string }[]>(
+    "/api/companies?options=1",
+    async (url: string) => {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error("Не удалось загрузить компании");
+      return response.json();
+    },
+  );
+  const company = companies?.find((option) => option.id === companyId)?.name ?? "";
   const [department, setDepartment] = React.useState(row?.department ?? "");
   const [extraDepartments, setExtraDepartments] = React.useState<string[]>([]);
   const [hiddenDepartments, setHiddenDepartments] = React.useState<Set<string>>(() => new Set());
@@ -394,17 +406,17 @@ function ClientEditDialog({
     if (department === name) setDepartment("");
   }
 
-  const preview = department.trim() && company.trim() ? `${department.trim()} – ${company.trim()}` : "";
+  const preview = department.trim() && company ? `${department.trim()} – ${company}` : "";
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!company.trim() || !department.trim()) return toast.error("Заполните Компанию и Департамент");
+    if (!companyId || !department.trim()) return toast.error("Заполните Компанию и Департамент");
     setSubmitting(true);
     const isNew = !row;
     const res = await fetch(isNew ? "/api/clients" : `/api/clients/${row.id}`, {
       method: isNew ? "POST" : "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ company: company.trim(), department: department.trim() }),
+      body: JSON.stringify({ companyId, department: department.trim() }),
     });
     setSubmitting(false);
     if (!res.ok) {
@@ -464,11 +476,15 @@ function ClientEditDialog({
           </div>
           <div className="space-y-2">
             <Label htmlFor="company">Компания</Label>
-            <Input
+            <SearchableSelect
               id="company"
-              value={company}
-              onChange={(e) => setCompany(e.target.value)}
-              placeholder="Например: Базис"
+              value={companyId}
+              onValueChange={setCompanyId}
+              options={(companies ?? []).filter((option) => option.status === "active" || option.id === row?.companyId)
+                .map(({ id, name }) => ({ value: id, label: name }))}
+              disabled={companiesLoading}
+              placeholder="Выберите компанию"
+              emptyMessage="Нет компаний"
               required
             />
           </div>

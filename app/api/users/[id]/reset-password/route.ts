@@ -13,6 +13,7 @@ import { canResetUserPassword } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { logActivity } from "@/lib/audit/log";
 import bcrypt from "bcryptjs";
+import { COMPANY_GUEST_ROLE } from "@/lib/company-cabinet-constants.mjs";
 
 export async function POST(
   req: Request,
@@ -24,7 +25,7 @@ export async function POST(
   const { id } = await ctx.params;
 
   const target = await prisma.user.findUnique({ where: { id } });
-  if (!target) return NextResponse.json({ error: "User not found" }, { status: 404 });
+  if (!target || target.role === COMPANY_GUEST_ROLE) return NextResponse.json({ error: "User not found" }, { status: 404 });
   if (!canResetUserPassword(me, id, target.isSuperAdmin)) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }

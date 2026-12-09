@@ -141,7 +141,13 @@ function generatePassword(): string {
   return Array.from({ length: 12 }, () => chars[Math.floor(Math.random() * chars.length)]).join("");
 }
 
-export function Sidebar({
+export function Sidebar(props: SidebarProps) {
+  const pathname = usePathname();
+  const companyCabinet = pathname.startsWith("/admin/clients/companies/");
+  return <SidebarContent {...props} key={companyCabinet ? pathname : "dashboard"} companyCabinet={companyCabinet} pathname={pathname} />;
+}
+
+function SidebarContent({
   role,
   fullName,
   userId,
@@ -150,11 +156,15 @@ export function Sidebar({
   isPm = false,
   isPermanentExecutor = false,
   hasProfile = false,
-}: SidebarProps) {
-  const pathname = usePathname();
+  companyCabinet,
+  pathname,
+}: SidebarProps & { companyCabinet: boolean; pathname: string }) {
   const searchParams = useSearchParams();
   const [resettingPwd, setResettingPwd] = useState(false);
-  const [collapsed, toggleCollapsed] = useSidebarCollapsed();
+  const [storedCollapsed, toggleStored] = useSidebarCollapsed();
+  const [cabinetCollapsed, setCabinetCollapsed] = useState(true);
+  const collapsed = companyCabinet ? cabinetCollapsed : storedCollapsed;
+  const toggleCollapsed = companyCabinet ? () => setCabinetCollapsed((value) => !value) : toggleStored;
   const navGroups = buildNavGroups({
     role,
     hasProjects,
@@ -164,7 +174,7 @@ export function Sidebar({
   });
   const displayRole = isPm ? ROLE_LABELS.responsible : (ROLE_LABELS[role] ?? role);
 
-  if (searchParams.get("comparePanel")) return null;
+  if (searchParams.get("comparePanel") || (companyCabinet && searchParams.getAll("view").length === 1 && searchParams.get("view") === "guest")) return null;
 
   async function handleSelfReset() {
     if (!userId) return;

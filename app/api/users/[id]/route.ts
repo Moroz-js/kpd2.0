@@ -4,6 +4,7 @@ import { getSessionUser } from "@/lib/auth";
 import { isAdmin, isSuperAdmin } from "@/lib/permissions";
 import { prisma } from "@/lib/db";
 import { logActivity } from "@/lib/audit/log";
+import { COMPANY_GUEST_ROLE } from "@/lib/company-cabinet-constants.mjs";
 
 const patchSchema = z.object({
   fullName: z.string().min(1).optional(),
@@ -32,7 +33,7 @@ export async function PATCH(
   }
 
   const user = await prisma.user.findUnique({ where: { id } });
-  if (!user) return NextResponse.json({ error: "Not found" }, { status: 404 });
+  if (!user || user.role === COMPANY_GUEST_ROLE) return NextResponse.json({ error: "Not found" }, { status: 404 });
 
   // Проверяем уникальность email если меняется
   if (parsed.data.email && parsed.data.email !== user.email) {

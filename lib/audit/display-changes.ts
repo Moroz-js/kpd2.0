@@ -82,6 +82,8 @@ const FIELD_LABELS: Record<string, string> = {
   corrAccount: "Корр. счёт",
   department: "Отдел",
   company: "Компания",
+  cabinetMonth: "Месяц в сводке кабинета",
+  cabinetGroup: "Группа проектов в кабинете",
   role: "Роль",
   segment: "Сегмент",
   oldEstimateUrl: "Ссылка на смету",

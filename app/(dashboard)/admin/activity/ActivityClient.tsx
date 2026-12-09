@@ -47,6 +47,7 @@ const ENTITY_LABELS: Record<string, string> = {
   Charge: "Начисление",
   VacationEntry: "Отпуск",
   SpendingPlanLine: "План расходов",
+  CompanyPlan: "План клиента",
   Project: "Проект",
   OtherExpense: "Прочие траты",
   User: "Пользователь",

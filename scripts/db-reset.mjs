@@ -45,5 +45,6 @@ if (isPg) {
 // ── Seed ─────────────────────────────────────────────────────────────────────
 console.log("[db-reset] Running: prisma db seed");
 run("npx prisma db seed");
+run("node scripts/backfill-companies.mjs");
 
 console.log("[db-reset] done ✓");
