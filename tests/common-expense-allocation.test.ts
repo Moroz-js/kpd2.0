@@ -51,6 +51,8 @@ const tables = {
     l("book", 49, 1000), l("book", 50, 200), l("old", 50, 10), l("book", 3, 300, "core", 2027),
   ],
   WorkType: [{ id: "wt", name: "Дизайн" }],
+  Order: [{ id: "book-order", projectId: "book" }],
+  Charge: [{ id: "book-charge", orderId: "book-order", amount: 125, status: "planned", paidPlanAt: "2026-12-15T10:00:00Z" }],
 };
 
 const createAllocation = (date = asOf, source = tables) => buildCommonExpenseAllocation(snapshotCashflowTables(source), date);
@@ -148,5 +150,25 @@ describe("KD-404 — общепроектные расходы", () => {
     expect(read(cashflow, "Расход (план-факт) из ДП", i + 3)).toEqual([460]);
     expect(read(project, "Общепроектные расходы", 49 + 2)).toEqual([300, 300]);
     expect(read(project, "Овердрафт (архивный)", 49 + 2)).toEqual([60, 60]);
+  });
+
+  it("показывает общепроектные доходы только при наличии суммы и помечает архивные расходы серым в Excel", async () => {
+    const { buffer } = await buildCashflowComparisonExport(tables, range, asOf);
+    const workbook = await new ExcelJS.Workbook().xlsx.load(buffer as unknown as ArrayBuffer);
+    const cashflow = workbook.worksheets[0];
+    const dashboard = workbook.getWorksheet("Проект А")!;
+    const rows = (sheet: ExcelJS.Worksheet) => sheet.getRows(1, sheet.rowCount) ?? [];
+    const label = (row: ExcelJS.Row) => row.getCell(1).text;
+    const income = rows(cashflow).slice(rows(cashflow).findIndex((row) => label(row) === "План доходов") + 1);
+    expect(income.map(label)).toContain("Бухгалтерия");
+    expect(income.map(label)).not.toContain("Менеджмент");
+    expect(income.map(label)).toContain("Продажи");
+    for (const sheet of [cashflow, dashboard]) {
+      const archived = rows(sheet).filter((row) => label(row) === "Овердрафт (архивный)");
+      expect(archived).toHaveLength(2);
+      for (const row of archived) {
+        row.eachCell((cell) => expect(cell.font?.color?.argb).toBe("FF737373"));
+      }
+    }
   });
 });

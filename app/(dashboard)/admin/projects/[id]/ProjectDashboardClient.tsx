@@ -910,12 +910,12 @@ export function ProjectDashboardClient({ projectId, isAdmin, canManagePlan }: { 
     const renderAmounts = (values: number[], other?: number[], archived?: boolean) => (
       <>
         <td className={cn(stickyTotal, other && changed(rowTotal(values), rowTotal(other)) && CHANGED_CELL_CLASS,
-          archived && rowTotal(values) !== 0 && "text-red-700")}>{money(rowTotal(values))}</td>
+          archived && "text-neutral-500")}>{money(rowTotal(values))}</td>
         {visibleWeekIndices.map((index, i) => (
           <td key={index} className={cn(tdCls,
             visibleWeeks[i].week === currentISOWeek && year === currentYear && "bg-blue-50",
             changed(values[index], other ? numberAtWeek(other, visibleWeeks[i].week) : undefined) && CHANGED_CELL_CLASS,
-            archived && values[index] !== 0 && "text-red-700")}>{money(values[index])}</td>
+            archived && "text-neutral-500")}>{money(values[index])}</td>
         ))}
       </>
     );
@@ -938,8 +938,8 @@ export function ProjectDashboardClient({ projectId, isAdmin, canManagePlan }: { 
         </tr>
         {expanded && shown.map((row) => (
           <tr key={row.id} className="border-b" title="Рассчитывается автоматически">
-            <td className={cn(stickyLbl, "whitespace-normal pl-7 font-normal")}>
-              {row.shortName}{row.archived && <span className="ml-1 rounded bg-red-50 px-1 text-red-700">архивный</span>}
+            <td className={cn(stickyLbl, "whitespace-normal pl-7 font-normal", row.archived && "text-neutral-500")}>
+              {row.shortName}{row.archived && <span className="ml-1 rounded bg-neutral-100 px-1 text-neutral-600">архивный</span>}
             </td>
             {renderAmounts(row[key], otherLines.get(row.id), row.archived)}
           </tr>

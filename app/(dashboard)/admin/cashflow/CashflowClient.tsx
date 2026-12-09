@@ -904,7 +904,7 @@ function CashflowTable({ range, showOldWeeks, onToggleOldWeeks, currentISOWeek, 
                   charges: "План доходов",
                 };
                 const intProjects = blockKey === "charges"
-                  ? [...internalProjects, ...commonExpenseProjects.filter((p) => !p.archived || p.charges.some(Boolean))]
+                  ? [...internalProjects, ...commonExpenseProjects.filter((p) => p.charges.some(Boolean))]
                   : internalProjects;
                 const sources = blockKey === "charges" ? [] : commonExpenseProjects;
                 const unallocated = blockKey !== "charges" && sources.some((p) => p[blockKey].some((amount, idx) =>
@@ -918,20 +918,20 @@ function CashflowTable({ range, showOldWeeks, onToggleOldWeeks, currentISOWeek, 
                           <Link href={`/admin/projects/${p.id}`} className="truncate hover:text-blue-600 hover:underline">
                             {p.name}
                           </Link>
-                          {source?.archived && <span className="shrink-0 rounded bg-red-50 px-1 text-red-700">архивный</span>}
+                          {source?.archived && <span className="shrink-0 rounded bg-neutral-100 px-1 text-neutral-600">архивный</span>}
                         </div>
                       </td>
-                      <td className={cn(stickyTotal, muted && "text-neutral-500", source?.archived && "text-red-700")}>
+                      <td className={cn(stickyTotal, muted && "text-neutral-500", source?.archived && "font-normal")}>
                         {fmt(rowTotal(arr))}
                       </td>
                       {visibleWeekIndices.map((idx) => {
                         const amount = arr[idx] ?? 0;
                         const week = weeks[idx];
                         const window = data.commonExpenseWindows?.[idx] ?? null;
-                        const warning = source && amount !== 0 && (source.archived || !window ||
+                        const warning = source && !source.archived && amount !== 0 && (!window ||
                           window.end.week !== week.week || window.end.year !== week.year);
                         return renderWeekCell(`project:${p.id}:${blockKey}`, idx, source && amount !== 0 ? (
-                          <button type="button" className="font-medium underline decoration-dotted underline-offset-2 hover:decoration-solid"
+                          <button type="button" className={cn("underline decoration-dotted underline-offset-2 hover:decoration-solid", !source.archived && "font-medium")}
                             aria-label={`Распределение: ${p.name}, неделя ${week.week}/${String(week.year).slice(-2)}, ${blockLabels[blockKey]}`}
                             onClick={(event) => {
                               event.stopPropagation();
@@ -966,7 +966,7 @@ function CashflowTable({ range, showOldWeeks, onToggleOldWeeks, currentISOWeek, 
                       <>
                         <tr className="border-y bg-neutral-50">
                           <td className={cn(stickyLbl, "whitespace-normal bg-neutral-50 text-neutral-600")}>
-                            {unallocated ? "Распределённые суммы не входят в итоги. Нераспределённые — входят." :
+                            {unallocated ? "Общепроектные расходы" :
                               "Не входят в итоги — учтены через распределённые доли в проектах"}
                           </td>
                           <td colSpan={visibleWeeks.length + 1} />

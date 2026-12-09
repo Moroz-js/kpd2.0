@@ -116,7 +116,7 @@ function addSectionRow(sheet: ExcelJS.Worksheet, title: string, weekCount: numbe
   }
 }
 
-type MetricStyle = { total?: number | null; italic?: boolean; dangerZero?: boolean; format?: string };
+type MetricStyle = { total?: number | null; italic?: boolean; muted?: boolean; dangerZero?: boolean; format?: string };
 
 function addMetricRow(
   sheet: ExcelJS.Worksheet,
@@ -159,12 +159,12 @@ function writeProjectRows(
   }
   for (const project of projects) {
     const values = pick(project);
-    const muted = project.type !== "client";
+    const muted = project.archived || project.type !== "client";
     const total = sum(values);
     const row = sheet.addRow([project.archived ? `${project.name} (архивный)` : project.name, total, ...values]);
     styleLabel(row.getCell(1), { muted });
-    styleMoney(row.getCell(2), total, { bold: true, muted, format, danger: project.archived && total !== 0 });
-    writeWeekValues(row, values, currentWeek, { muted, format, dangerZero: project.archived });
+    styleMoney(row.getCell(2), total, { bold: true, muted, format });
+    writeWeekValues(row, values, currentWeek, { muted, format });
   }
 }
 
@@ -241,12 +241,12 @@ function writeCashflowSheet(workbook: ExcelJS.Workbook, name: string, data: Cash
     if (allProjects.length || !common.length) writeProjectRows(sheet, allProjects, (project) => project[key], weeks.length, currentWeek, format);
     if (common.length) {
       const someUnallocated = common.some((source) => source[key].some((amount, i) => amount && !data.commonExpenseWindows?.[i]));
-      addSectionRow(sheet, someUnallocated ? "Общепроектные: распределённые суммы исключены из итогов" :
+      addSectionRow(sheet, someUnallocated ? "Общепроектные расходы" :
         "Не входят в итоги — учтены через распределённые доли в проектах", weeks.length);
       writeProjectRows(sheet, common, (project) => project[key], weeks.length, currentWeek, format);
     }
   }
-  addProjectRows(sheet, "План доходов", [...allProjects, ...common.filter((project) => !project.archived || project.charges.some(Boolean))],
+  addProjectRows(sheet, "План доходов", [...allProjects, ...common.filter((project) => project.charges.some(Boolean))],
     (project) => project.charges, weeks.length, currentWeek, format);
 
   sheet.getColumn(1).width = 42;
@@ -310,7 +310,7 @@ function writeProjectSheet(sheet: ExcelJS.Worksheet, project: ProjectWorkbookShe
     addRow("Общепроектные расходы", weeks.map((_, i) => sum(lines.map((source) => source[key][i]))));
     for (const source of lines) {
       addRow(source.archived ? `${source.shortName} (архивный)` : source.shortName, source[key],
-        { italic: false, dangerZero: source.archived });
+        { italic: false, muted: source.archived });
     }
   }
   addSectionRow(sheet, "Сводка", weeks.length);
