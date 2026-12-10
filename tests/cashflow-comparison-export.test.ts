@@ -1,6 +1,8 @@
 import ExcelJS from "exceljs";
+import JSZip from "jszip";
 import { NextRequest } from "next/server";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { prepareCashflowDownload } from "@/app/(dashboard)/admin/cashflow/cashflow-download";
 import { GET } from "@/app/api/cashflow/export/route";
 
 const { session, resolveSource, load } = vi.hoisted(() => ({ session: vi.fn(), resolveSource: vi.fn(), load: vi.fn() }));
@@ -38,6 +40,10 @@ function getExport(query: string) {
   return GET(new NextRequest(`http://localhost/api/cashflow/export?${query}`));
 }
 
+function interceptDownloadRequests() {
+  vi.stubGlobal("fetch", (url: string) => GET(new NextRequest(new URL(url, "http://localhost"))));
+}
+
 function labels(sheet: ExcelJS.Worksheet) {
   const result: string[] = [];
   sheet.eachRow((row) => result.push(row.getCell(1).text));
@@ -50,6 +56,8 @@ describe("выгрузка Excel из сравнения кэшфлоу", () => 
     session.mockResolvedValue({ id: "admin", role: "admin" });
     load.mockResolvedValue(tables);
   });
+
+  afterEach(() => vi.unstubAllGlobals());
 
   it("читает только выбранный снимок и выгружает полный общий лист и ДП всех проектов", async () => {
     resolveSource.mockResolvedValue({ load, metadata: {
@@ -106,6 +114,47 @@ describe("выгрузка Excel из сравнения кэшфлоу", () => 
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it.each([
+    { businessDateB: "2026-11-26", suffixA: "2026-11-25", suffixB: "2026-11-26" },
+    { businessDateB: "2026-11-25", suffixA: "2026-11-25_A", suffixB: "2026-11-25_B" },
+  ])("сохраняет обе книги в ZIP, дата B $businessDateB", async ({ businessDateB, suffixA, suffixB }) => {
+    interceptDownloadRequests();
+    resolveSource.mockImplementation(async (id: string) => ({ load, metadata: {
+      businessDate: new Date(id === "snapshot-a" ? "2026-11-25" : businessDateB),
+      cutoffAt: new Date(id === "snapshot-a" ? "2026-11-25T21:01:05Z" : "2026-11-26T21:02:06Z"),
+    } }));
+    const range = { fromYear: 2025, fromMonth: 12, toYear: 2026, toMonth: 12 };
+    const { blob, filename } = await prepareCashflowDownload("snapshot-a", "snapshot-b", range);
+    expect(resolveSource.mock.calls).toEqual([["snapshot-a"], ["snapshot-b"]]);
+    expect(filename).toBe("Кэшфлоу_и_ДП.zip");
+    expect(blob.type).toBe("application/zip");
+
+    const zip = await JSZip.loadAsync(await blob.arrayBuffer());
+    const filenames = [`Кэшфлоу_и_ДП_${suffixA}.xlsx`, `Кэшфлоу_и_ДП_${suffixB}.xlsx`];
+    expect(Object.keys(zip.files)).toEqual(filenames);
+    const [workbookA, workbookB] = await Promise.all(filenames.map(async (name) =>
+      new ExcelJS.Workbook().xlsx.load(await zip.file(name)!.async("arraybuffer"))
+    ));
+    expect(workbookA.worksheets[0].getCell("C2").value).toBe("49\n2025");
+    expect(workbookB.worksheets[0].getCell("BG2").value).toBe("53\n2026");
+    expect(workbookA.worksheets[1].getCell("A2").text).toContain("26.11.2026, 00:01:05");
+    expect(workbookB.worksheets[1].getCell("A2").text).toContain("27.11.2026, 00:02:06");
+  });
+
+  it("при совпадении источников возвращает один XLSX", async () => {
+    interceptDownloadRequests();
+    resolveSource.mockResolvedValue({ load, metadata: {
+      businessDate: new Date("2026-11-25"), cutoffAt: new Date("2026-11-25T21:01:05Z"),
+    } });
+    const range = { fromYear: 2026, fromMonth: 11, toYear: 2026, toMonth: 11 };
+    const { blob, filename } = await prepareCashflowDownload("snapshot-a", "snapshot-a", range);
+    expect(resolveSource).toHaveBeenCalledExactlyOnceWith("snapshot-a");
+    expect(filename).toBe("Кэшфлоу_и_ДП_2026-11-25.xlsx");
+    expect(blob.type).toBe("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+    const workbook = await new ExcelJS.Workbook().xlsx.load(await blob.arrayBuffer());
+    expect(workbook.worksheets[0].name).toBe("Кэшфлоу 25.11.2026");
   });
 
   it("не отдаёт финансовые данные не-администратору", async () => {
