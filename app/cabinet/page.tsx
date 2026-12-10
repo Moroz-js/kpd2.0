@@ -9,12 +9,13 @@ export default async function GuestCompanyCabinet({ searchParams }: { searchPara
   const guest = await getCompanyGuestSession();
   if (!guest) redirect("/login");
   const query = await searchParams;
+  const tab = cabinetTab(query.tab, false);
   // В guest-маршруте ID компании берётся только из актуальной учётной записи.
-  const data = await readCompanyCabinet(guest.companyId, "guest", Number(query.year));
+  const data = await readCompanyCabinet(guest.companyId, "guest", Number(query.year), { tab });
   if (!data) redirect("/login");
   return <PersistedInterfaceStateProvider userId={guest.userId}>
     <main className="h-dvh overflow-y-auto bg-neutral-50 p-4 sm:p-6">
-      <CompanyCabinet data={data} tab={cabinetTab(query.tab, false)} />
+      <CompanyCabinet data={data} tab={tab} />
     </main>
   </PersistedInterfaceStateProvider>;
 }

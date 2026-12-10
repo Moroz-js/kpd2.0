@@ -29,6 +29,9 @@ export function CompanyCabinet({ data, adminCompanyId, preview = false, tab }: {
   const busy = useRef(false);
   const [refreshing, startTransition] = useTransition();
   const staff = !!adminPath && !preview && !!data.settings;
+  const years = tab === "invoices" ? data.invoiceYears : data.plans.map((plan) => plan.year);
+  const invoiceNavigationYear = tab === "invoices" || data.invoices.some(({ month }) => month !== null)
+    ? data.year : null;
 
   function href(nextTab = tab, year = data.year, guestView = preview) {
     const params = new URLSearchParams();
@@ -80,14 +83,14 @@ export function CompanyCabinet({ data, adminCompanyId, preview = false, tab }: {
         }}><option value="staff">Вид сотрудника</option><option value="guest">Вид гостя</option></CabinetSelect> : (
           <form action={signOutAction}><Button type="submit" variant="ghost" size="sm"><LogOut />Выйти</Button></form>
         )}
-        {tab !== "access" && data.year !== null && <CabinetSelect aria-label="Год" value={data.year} onChange={(e) => router.push(href(tab, Number(e.target.value)), { scroll: false })}>
-          {data.plans.map((p) => <option key={p.year} value={p.year}>{p.year}</option>)}
+        {tab !== "access" && data.year !== null && years.length > 0 && <CabinetSelect aria-label="Год" value={data.year} onChange={(e) => router.push(href(tab, Number(e.target.value)), { scroll: false })}>
+          {years.map((year) => <option key={year} value={year}>{year}</option>)}
         </CabinetSelect>}
       </div>
     </header>
     <nav aria-label="Кабинет компании" className="flex flex-wrap border-b">
       {(staff ? tabs : tabs.slice(0, 2)).map(({ id, label }) => (
-        <Link key={id} href={href(id)} prefetch={false} scroll={false} aria-current={tab === id ? "page" : undefined} className={cn(
+        <Link key={id} href={href(id, id === "invoices" ? invoiceNavigationYear : data.year)} prefetch={false} scroll={false} aria-current={tab === id ? "page" : undefined} className={cn(
           "border-b-2 px-4 py-2 text-sm font-medium", tab === id ? "border-blue-600 text-blue-600" : "border-transparent text-neutral-500 hover:text-neutral-900",
         )}>{label}</Link>
       ))}

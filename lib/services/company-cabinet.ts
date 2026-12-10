@@ -3,7 +3,7 @@ import { COMPANY_GUEST_ROLE } from "@/lib/company-cabinet-constants.mjs";
 import {
   actualMonthCount, addCabinetCharge, buildCabinetYear, cabinetStatus, cabinetTotals,
   defaultChargeMonth, emptyCabinetMonths, moscowMonth, resolveChargePlacement,
-  type CabinetMonth,
+  type CabinetMonth, type CabinetTab,
 } from "@/lib/company-cabinet";
 import { companyChargeScope, companyProjectScope } from "@/lib/services/companies";
 import { listIssuedWorkTypes } from "@/lib/views/issuedWorks";
@@ -12,7 +12,7 @@ export async function readCompanyCabinet(
   companyId: string,
   audience: "staff" | "guest" | "preview",
   requestedYear: number,
-  now = new Date(),
+  { tab, now = new Date() }: { tab?: CabinetTab; now?: Date } = {},
 ) {
   const isStaff = audience === "staff";
   const company = await prisma.company.findUnique({
@@ -28,11 +28,7 @@ export async function readCompanyCabinet(
   const chargeScope = companyChargeScope(company);
   const currentMonth = moscowMonth(now);
   const currentYear = Number(currentMonth.slice(0, 4));
-  const latestPlan = company.plans.at(-1);
-  const plan = company.plans.find((p) => p.year === requestedYear)
-    ?? company.plans.find((p) => p.year === currentYear) ?? latestPlan;
-  const year = plan?.year ?? null;
-  const [groups, projects, charges, guests, workTypes] = await Promise.all([
+  const [groups, projects, charges, guests] = await Promise.all([
     prisma.companyGroup.findMany({
       where: { companyId },
       orderBy: [{ fixed: "asc" }, { createdAt: "asc" }, { id: "asc" }],
@@ -59,7 +55,6 @@ export async function readCompanyCabinet(
       select: { lastLoginAt: true, user: { select: { id: true, email: true, fullName: true, createdAt: true } } },
       orderBy: { user: { createdAt: "asc" } },
     }) : [],
-    year === null ? new Map<string, Set<string>>() : listIssuedWorkTypes(projectScope, year),
   ]);
 
   projects.sort((a, b) => Number(a.status === "archived") - Number(b.status === "archived") || a.name.localeCompare(b.name, "ru"));
@@ -79,11 +74,23 @@ export async function readCompanyCabinet(
     return [{ charge, project, defaultMonth, defaultGroupId, override, ...placement,
       projectId: project.id, amount: charge.amount, status: cabinetStatus(charge.status) }];
   });
+  const chargeYears = [...new Set(normalizedCharges.flatMap(({ month }) =>
+    month ? [Number(month.slice(0, 4))] : []))].sort((a, b) => a - b);
+  const invoiceYears = [...new Set([...company.plans.map((plan) => plan.year), ...chargeYears])].sort((a, b) => a - b);
+  const latestPlan = company.plans.at(-1);
+  const preferredPlan = company.plans.find((plan) => plan.year === requestedYear)
+    ?? company.plans.find((plan) => plan.year === currentYear) ?? latestPlan;
+  const yearWithCharges = chargeYears.includes(currentYear) ? currentYear : chargeYears.at(-1);
+  const preferredInvoiceYear = invoiceYears.includes(requestedYear) ? requestedYear : yearWithCharges ?? preferredPlan?.year;
+  const year = (tab === "invoices" ? preferredInvoiceYear : preferredPlan?.year ?? yearWithCharges) ?? null;
+  const undatedYear = latestPlan?.year ?? yearWithCharges ?? null;
+  const workTypes = year === null ? new Map<string, Set<string>>() : await listIssuedWorkTypes(projectScope, year);
+
   const projectAmounts = new Map<string, number>();
   const overrideGroups = new Set(normalizedCharges.flatMap((c) => c.override?.groupId ? [c.override.groupId] : []));
   const invoices = normalizedCharges.flatMap((row) => {
     const { charge, project, month, amount, status } = row;
-    if (month ? Number(month.slice(0, 4)) !== year : year !== latestPlan?.year) return [];
+    if ((month ? Number(month.slice(0, 4)) : undatedYear) !== year) return [];
     if (month) {
       projectAmounts.set(project.id, (projectAmounts.get(project.id) ?? 0) + amount);
       const byProject = row.groupId ? projectsByGroup.get(row.groupId) : undefined;
@@ -109,7 +116,9 @@ export async function readCompanyCabinet(
   }).sort((a, b) => (a.month ?? "9999-99").localeCompare(b.month ?? "9999-99") || a.number.localeCompare(b.number, "ru", { numeric: true }));
 
   const reports = company.plans.map(({ year }) => ({ year, ...buildCabinetYear(year, groups, normalizedCharges) }));
-  const selected = reports.find((report) => report.year === year);
+  const selected = year === null ? null
+    : reports.find((report) => report.year === year) ?? buildCabinetYear(year, groups, normalizedCharges);
+  const selectedPlan = company.plans.find((plan) => plan.year === year);
   const actualMonths = year === null ? 0 : actualMonthCount(year, currentMonth);
 
   return {
@@ -117,12 +126,13 @@ export async function readCompanyCabinet(
     departments: [...new Set(company.clients.filter((c) => c.company === company.name).map((c) => c.department))].sort((a, b) => a.localeCompare(b, "ru")),
     groups,
     plans: company.plans,
+    invoiceYears,
     year,
     currentMonth,
     actualMonths,
     invoices,
-    selected: selected && plan ? {
-      amount: plan.amount,
+    selected: selected ? {
+      amount: selectedPlan?.amount ?? null,
       main: selected.main,
       excluded: selected.excluded,
       groups: groups.map((g) => ({

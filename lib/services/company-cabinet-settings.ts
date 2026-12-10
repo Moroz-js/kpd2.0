@@ -18,7 +18,7 @@ export const cabinetOperationSchema = z.discriminatedUnion("op", [
   z.object({ op: z.literal("add-plan"), year, amount }),
   z.object({ op: z.literal("edit-plan"), year, amount }),
   z.object({ op: z.literal("add-group"), name: label, customer: text, department: text, included: z.boolean() }),
-  z.object({ op: z.literal("edit-group"), groupId: id, customer: text.optional(), department: text.optional(), included: z.boolean().optional() }),
+  z.object({ op: z.literal("edit-group"), groupId: id, name: label.optional(), customer: text.optional(), department: text.optional(), included: z.boolean().optional() }),
   z.object({ op: z.literal("delete-group"), groupId: id }),
   z.object({ op: z.literal("project-group"), projectId: id, groupId: id.nullable() }),
   z.object({ op: z.literal("charge"), chargeId: id, groupId: id.nullable().optional(), month: month.optional() })
@@ -76,9 +76,10 @@ export async function saveCabinetSetting(companyId: string, userId: string, oper
       }
       case "edit-group": {
         const group = (await requireGroup(operation.groupId))!;
-        const { customer, department, included } = operation;
+        const { name, customer, department, included } = operation;
+        if (group.fixed && name !== undefined && name !== group.name) throw new CompanyError("Эту группу нельзя переименовать", 409);
         if (group.fixed && included) throw new CompanyError("Эту группу нельзя включить в план клиента", 409);
-        await tx.companyGroup.update({ where: { id: group.id }, data: { customer, department, included } });
+        await tx.companyGroup.update({ where: { id: group.id }, data: { name, customer, department, included } });
         break;
       }
       case "delete-group": {

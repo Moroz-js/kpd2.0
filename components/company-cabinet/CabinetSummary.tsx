@@ -14,7 +14,7 @@ import { CabinetSection, InvoiceDate, InvoiceDetails, InvoiceStatus, WorkTypes, 
 const firstColumn = "w-56 min-w-56 max-w-56 whitespace-normal";
 const numberCell = "px-1.5 py-1.5 text-right text-[11px] tabular-nums";
 const halfEdge = "border-l-2 border-l-neutral-400";
-const halfShade = "bg-neutral-700 text-neutral-50";
+const halfShade = "bg-neutral-200 text-neutral-800";
 const tableBox = "rounded-md border border-neutral-200 bg-white";
 
 type Annual = CompanyCabinetData["annual"][number];
@@ -142,7 +142,7 @@ export function CabinetSummary({ data }: { data: CompanyCabinetData }) {
         })}
       </TableBody>
     </Table>
-    <CabinetYears data={data} />
+    {data.annual.length > 0 && <CabinetYears data={data} />}
     {detail && group && <Dialog open onOpenChange={(open) => !open && setDetail(null)}>
       <DialogContent className="inset-y-0 right-0 left-auto h-dvh w-full max-w-xl translate-x-0 translate-y-0 auto-rows-min overflow-y-auto rounded-none p-5">
         <DialogHeader className="pr-8"><DialogTitle>{group.name} · {monthTitle(detailsMonth)}</DialogTitle></DialogHeader>
@@ -181,13 +181,13 @@ function CabinetYears({ data }: { data: CompanyCabinetData }) {
     </>;
   }
   return <CabinetSection title="По годам">
-    <Table className="min-w-max table-fixed" containerClassName={tableBox}>
+    <Table className="w-max" containerClassName={cn(tableBox, "w-fit max-w-full")}>
       <TableHeader><TableRow>
         <TableHead className={cn(firstColumn, "normal-case")}>Группы проектов</TableHead>
-        {data.annual.map((y) => <TableHead key={y.year} className={cn(numberCell, "w-32 normal-case")}>
+        {data.annual.map((y) => <TableHead key={y.year} className={cn(numberCell, "px-3 normal-case")}>
           {y.year} год <span className="block font-normal"><b>план</b> / факт</span>
         </TableHead>)}
-        {previous && <TableHead className={cn(numberCell, "w-32 normal-case")}>{latest.year} − {previous.year}</TableHead>}
+        {previous && <TableHead className={cn(numberCell, "px-3 normal-case")}>{latest.year} − {previous.year}</TableHead>}
       </TableRow></TableHeader>
       <TableBody>
         {[true, false].map((included) => <Fragment key={String(included)}>

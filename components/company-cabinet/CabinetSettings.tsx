@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Copy, Plus, Trash2 } from "lucide-react";
+import { Copy, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -79,11 +79,13 @@ function parseAmount(value: string) {
 }
 
 export function CabinetProjects({ data, settings, save, pending }: { data: CompanyCabinetData; settings: CabinetSettings; save: SaveCabinet; pending: boolean }) {
-  const [dialog, setDialog] = useState<"plan" | "group" | null>(null);
+  const [dialog, setDialog] = useState<"plan" | { group: CompanyCabinetData["groups"][number] | null } | null>(null);
   const [deleteGroup, setDeleteGroup] = useState<{ id: string; name: string } | null>(null);
+  const groupDialog = typeof dialog === "object" ? dialog : null;
   const nextYear = data.plans.length ? (data.plans.at(-1)!.year + 1) : Number(data.currentMonth.slice(0, 4));
   return <>
-    <CabinetSection title="План клиента" action={<AddButton onClick={() => setDialog("plan")}>Добавить план на год</AddButton>}>
+    <CabinetSection title="План клиента">
+      <AddButton onClick={() => setDialog("plan")}>Добавить план на год</AddButton>
       <Table className={compactTable} containerClassName={cn(tableBox, "max-w-sm")}>
         <TableHeader><TableRow><TableHead className={cn(compactHead, "w-24")}>Год</TableHead><TableHead className={cn(compactHead, "text-right")}>План клиента, ₽</TableHead></TableRow></TableHeader>
         <TableBody>{data.plans.map(({ year, amount }) => <TableRow key={year}>
@@ -95,7 +97,7 @@ export function CabinetProjects({ data, settings, save, pending }: { data: Compa
         </TableRow>)}</TableBody>
       </Table>
     </CabinetSection>
-    <CabinetSection title="Группы проектов" action={<AddButton onClick={() => setDialog("group")}>Создать группу</AddButton>}>
+    <CabinetSection title="Группы проектов" action={<AddButton onClick={() => setDialog({ group: null })}>Создать группу</AddButton>}>
       <Table className={cn(compactTable, "min-w-[730px]")} containerClassName={tableBox}>
         <Headers labels={["Группа", "Проекты", "Заказчик", "Департамент", "В плане клиента", "Действия"]} />
         <TableBody>{data.groups.map((group) => {
@@ -115,8 +117,12 @@ export function CabinetProjects({ data, settings, save, pending }: { data: Compa
                 <option value="true">Учитывается</option><option value="false">Не учитывается</option>
               </CabinetSelect>}
             </TableCell>
-            <TableCell className={compactCell}>{settings.removableGroups.includes(group.id) && <Button type="button" size="icon-sm" variant="ghost" disabled={pending}
-              aria-label={`Удалить: ${group.name}`} title="Удалить" onClick={() => setDeleteGroup(group)}><Trash2 /></Button>}</TableCell>
+            <TableCell className={compactCell}>
+              {!group.fixed && <Button type="button" size="icon-sm" variant="ghost" disabled={pending}
+                aria-label={`Редактировать: ${group.name}`} title="Редактировать" onClick={() => setDialog({ group })}><Pencil /></Button>}
+              {settings.removableGroups.includes(group.id) && <Button type="button" size="icon-sm" variant="ghost" disabled={pending}
+                aria-label={`Удалить: ${group.name}`} title="Удалить" onClick={() => setDeleteGroup(group)}><Trash2 /></Button>}
+            </TableCell>
           </TableRow>;
         })}</TableBody>
       </Table>
@@ -153,15 +159,25 @@ export function CabinetProjects({ data, settings, save, pending }: { data: Compa
       <Field id="new-plan-year" name="year" label="Год" type="number" min={1900} max={9999} defaultValue={nextYear} required autoFocus />
       <Field id="new-plan-amount" name="amount" label="Сумма" inputMode="decimal" required />
     </EditDialog>}
-    {dialog === "group" && <EditDialog title="Новая группа проектов" pending={pending} close={() => setDialog(null)} submit={async (form) => {
+    {groupDialog && <EditDialog title={groupDialog.group ? "Редактировать группу проектов" : "Новая группа проектов"} pending={pending} close={() => setDialog(null)} submit={async (form) => {
+      const name = String(form.get("name") ?? "").trim();
       const customer = String(form.get("customer") ?? "").trim() || null;
       const department = String(form.get("department") ?? "").trim() || null;
-      if (await save({ op: "add-group", name: String(form.get("name") ?? "").trim(), customer, department, included: !form.has("exclude") })) setDialog(null);
+      const included = !form.has("exclude");
+      const group = groupDialog.group;
+      const result = group ? await save({
+        op: "edit-group", groupId: group.id,
+        ...(name !== group.name && { name }),
+        ...(customer !== group.customer && { customer }),
+        ...(department !== group.department && { department }),
+        ...(included !== group.included && { included }),
+      }) : await save({ op: "add-group", name, customer, department, included });
+      if (result) setDialog(null);
     }}>
-      <Field id="group-name" name="name" label="Название" maxLength={200} required autoFocus />
-      <Field id="group-customer" name="customer" label="Заказчик" maxLength={200} />
-      <Field id="group-department" name="department" label="Департамент" maxLength={200} />
-      <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="exclude" />Не учитывается в плане клиента</label>
+      <Field id="group-name" name="name" label="Название" defaultValue={groupDialog.group?.name} maxLength={200} required autoFocus />
+      <Field id="group-customer" name="customer" label="Заказчик" defaultValue={groupDialog.group?.customer ?? ""} maxLength={200} />
+      <Field id="group-department" name="department" label="Департамент" defaultValue={groupDialog.group?.department ?? ""} maxLength={200} />
+      <label className="flex items-center gap-2 text-sm"><input type="checkbox" name="exclude" defaultChecked={groupDialog.group?.included === false} />Не учитывается в плане клиента</label>
     </EditDialog>}
     <ConfirmDialog open={!!deleteGroup} onOpenChange={(open) => !open && setDeleteGroup(null)} title="Удалить группу проектов?" description={deleteGroup?.name}
       destructive confirmLabel="Удалить" onConfirm={async () => { if (deleteGroup) await save({ op: "delete-group", groupId: deleteGroup.id }); }} />

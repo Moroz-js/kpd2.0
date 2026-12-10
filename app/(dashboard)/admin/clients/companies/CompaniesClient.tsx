@@ -23,13 +23,16 @@ import { ClientsTabs } from "../ClientsTabs";
 
 type Row = Awaited<ReturnType<typeof listCompanies>>[number];
 const statuses = [{ value: "active", label: "Активные" }, { value: "archived", label: "Архивные" }];
+const clientPresence = [{ value: "yes", label: "Да" }, { value: "no", label: "Нет" }];
 
 export function CompaniesClient({ rows }: { rows: Row[] }) {
   const router = useRouter();
   const [status, setStatus] = useState(["active"]);
+  const [hasClients, setHasClients] = useState<string[]>([]);
   const [editing, setEditing] = useState<Row | "new" | null>(null);
   const [archive, setArchive] = useState<Row | null>(null);
   const visible = rows.filter((r) => !status.length || status.includes(r.status))
+    .filter((r) => !hasClients.length || hasClients.includes(r.departments.length ? "yes" : "no"))
     .sort((a, b) => a.name.localeCompare(b.name, "ru"));
 
   async function save(id: string | null, input: { name: string } | { status: string }) {
@@ -51,9 +54,13 @@ export function CompaniesClient({ rows }: { rows: Row[] }) {
     <div className="flex h-full min-h-0 flex-col">
       <PageHeader title="Клиенты" actions={<Button onClick={() => setEditing("new")}><Plus />Добавить компанию</Button>} />
       <ClientsTabs companies />
-      <div className="mb-4 flex items-center gap-2">
-        <FilterResetButton active={status.length > 0} onClick={() => setStatus([])} />
+      <div className="mb-4 flex flex-wrap items-center gap-2">
+        <FilterResetButton active={status.length > 0 || hasClients.length > 0} onClick={() => {
+          setStatus([]);
+          setHasClients([]);
+        }} />
         <MultiSelectFilter label="Статус" options={statuses} value={status} onChange={setStatus} />
+        <MultiSelectFilter label="Есть клиенты" options={clientPresence} value={hasClients} onChange={setHasClients} />
       </div>
       <Table className={cn(compactTable, "min-w-[620px]")} containerClassName="min-h-0 flex-1 overflow-auto rounded-md border bg-white">
         <TableHeader>
