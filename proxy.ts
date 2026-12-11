@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
+import { COMPANY_GUEST_ROLE } from "@/lib/company-cabinet-constants.mjs";
 
 /**
  * Маршруты по ролям (см. TZ Приложение B):
@@ -7,6 +8,7 @@ import { NextResponse } from "next/server";
  *   /responsible/...  — только responsible
  *   /me/...           — только executor
  *   /projects/[id]    — admin или назначенный responsible (общий дашборд проекта)
+ *   /cabinet          — гость компании (права сверяются с БД на странице)
  *   /login            — публичный
  */
 export default auth((req) => {
@@ -24,6 +26,15 @@ export default auth((req) => {
   // Раздел /executor/* (прочие траты, исполнители) — постоянный исполнитель и PM
   const canUseExecutorSection = isPermanentExec || isPm;
   const hasProfile = !!executorId;
+
+  if (role === COMPANY_GUEST_ROLE) {
+    if (pathname === "/login" || pathname === "/cabinet" || pathname.startsWith("/api/auth/")) {
+      return NextResponse.next();
+    }
+    if (pathname.startsWith("/api/")) return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    return NextResponse.redirect(new URL("/cabinet", req.url));
+  }
+  if (pathname === "/cabinet") return NextResponse.redirect(new URL(role ? "/" : "/login", req.url));
 
   if (pathname.startsWith("/api/")) {
     const method = req.method.toUpperCase();
@@ -89,5 +100,5 @@ export default auth((req) => {
 export const config = {
   // Статические файлы из public не должны проходить через auth-proxy, иначе
   // вместо изображения браузер получает редирект на страницу входа.
-  matcher: ["/((?!_next/static|_next/image|.*\\..*).*)"],
+  matcher: ["/api/:path*", "/((?!_next/static|_next/image|.*\\..*).*)"],
 };

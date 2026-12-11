@@ -30,6 +30,7 @@ export type ActivityEntityType =
   | "Order"
   | "Project"
   | "Client"
+  | "CompanyPlan"
   | "Executor"
   | "Bank"
   | "BankAccount"

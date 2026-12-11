@@ -10,11 +10,13 @@
 
 import { prisma } from "@/lib/db";
 import { logActivity, diff } from "@/lib/audit/log";
+import { clientName, CompanyError } from "@/lib/services/companies";
 
 export type ClientListRow = {
   id: string;
   name: string;
   company: string;
+  companyId: string | null;
   department: string;
   status: string;
   projects: { id: string; name: string }[];
@@ -25,10 +27,6 @@ export type ClientListRow = {
 };
 
 export type ClientProjectsStatus = ClientListRow["projectsStatus"];
-
-export function clientName(department: string, company: string): string {
-  return `${department.trim()} – ${company.trim()}`;
-}
 
 export async function listClients(): Promise<ClientListRow[]> {
   const clients = await prisma.client.findMany({
@@ -69,6 +67,7 @@ export async function listClients(): Promise<ClientListRow[]> {
       id: c.id,
       name: c.name,
       company: c.company,
+      companyId: c.companyId,
       department: c.department,
       status: c.status,
       projectNames: sortedProjects.map((p) => p.name),
@@ -81,19 +80,22 @@ export async function listClients(): Promise<ClientListRow[]> {
 }
 
 export type CreateClientInput = {
-  company: string;
+  companyId: string;
   department: string;
 };
 
 export async function createClient(input: CreateClientInput, userId: string) {
-  const name = clientName(input.department, input.company);
-  const created = await prisma.client.create({
-    data: {
-      company: input.company.trim(),
-      department: input.department.trim(),
-      name,
-      status: "active",
-    },
+  const created = await prisma.$transaction(async (tx) => {
+    const company = await tx.company.findUnique({ where: { id: input.companyId } });
+    if (company?.status !== "active") throw new CompanyError("Выберите активную компанию");
+    return tx.client.create({
+      data: {
+        companyId: company.id,
+        company: company.name,
+        department: input.department,
+        name: clientName(input.department, company.name),
+      },
+    });
   });
   await logActivity({
     userId,
@@ -105,25 +107,28 @@ export async function createClient(input: CreateClientInput, userId: string) {
   return created;
 }
 
-export type UpdateClientInput = {
-  company?: string;
-  department?: string;
-};
+export type UpdateClientInput = Partial<CreateClientInput>;
 
 export async function updateClient(id: string, patch: UpdateClientInput, userId: string) {
-  const before = await prisma.client.findUnique({ where: { id } });
-  if (!before) throw new Error("Client not found");
-
-  const department = patch.department?.trim() ?? before.department;
-  const company = patch.company?.trim() ?? before.company;
-  const name = clientName(department, company);
-
-  const updated = await prisma.client.update({
-    where: { id },
-    data: { company, department, name },
+  const { before, updated } = await prisma.$transaction(async (tx) => {
+    const before = await tx.client.findUniqueOrThrow({ where: { id } });
+    const companyId = patch.companyId ?? before.companyId;
+    const selected = companyId ? await tx.company.findUnique({ where: { id: companyId } }) : null;
+    if (patch.companyId && (!selected || (selected.status !== "active" && selected.id !== before.companyId))) {
+      throw new CompanyError("Выберите активную компанию");
+    }
+    const company = selected?.name ?? before.company;
+    const department = patch.department ?? before.department;
+    const updated = await tx.client.update({
+      where: { id },
+      data: { companyId, company, department, name: clientName(department, company) },
+    });
+    return { before, updated };
   });
 
-  const changes = diff(before as unknown as Record<string, unknown>, updated as unknown as Record<string, unknown>);
+  const changes = diff({ company: before.company, department: before.department, name: before.name }, {
+    company: updated.company, department: updated.department, name: updated.name,
+  });
   if (Object.keys(changes).length > 0) {
     await logActivity({
       userId,

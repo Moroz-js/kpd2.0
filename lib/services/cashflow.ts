@@ -1,6 +1,8 @@
 import type { PrismaClient } from "@prisma/client";
 import { isoWeekStart } from "@/lib/iso-weeks";
-import { buildCashflowLedgers, cashflowPaymentWeek, cashflowWeekYear } from "@/lib/cashflow-ledger.mjs";
+import { buildCashflowLedgers } from "@/lib/cashflow-ledger.mjs";
+import { cashflowCurrentWeek, cashflowPaymentWeek, cashflowWeekYear } from "@/lib/cashflow-weeks.mjs";
+import { cashflowProjectCatalog, type CommonExpenseSource, type CommonExpenseWindow } from "@/lib/common-expenses.mjs";
 import type { CashflowLedgerYear } from "@/lib/cashflow-balance";
 import { isWeekInRange, rangeYears, type CashflowRange } from "@/lib/cashflow-range";
 
@@ -42,6 +44,8 @@ export type CashflowYearData = {
   projects: CashflowProjectRow[];
   externalProjects: CashflowProjectRow[];
   internalProjects: CashflowProjectRow[];
+  commonExpenseProjects?: (CashflowProjectRow & { archived: boolean })[];
+  commonExpenseWindows?: (CommonExpenseWindow | null)[];
   aggregates: {
     projectExpenses: number[];
     nonProjectExpenses: number[];
@@ -65,13 +69,14 @@ type ChargeRow = {
 
 type IssuedRow = {
   projectId: string;
+  executorId?: string;
   amount: number;
   workStatus: string;
   plannedPayAt: Date | string | null;
   paidAt: Date | string | null;
 };
 
-type PlanRow = { year: number; projectId: string; week: number; amount: number };
+type PlanRow = { year: number; projectId: string; executorId?: string; week: number; amount: number };
 type OpeningRow = { year: number; amount: number };
 type ManualRow = { year: number; week: number; amount: number | null };
 type ProjectRow = { id: string; name: string; type: string };
@@ -89,56 +94,43 @@ export type CashflowTables = {
   openingBalances: OpeningRow[];
   manualBalances: ManualRow[];
   activeProjects: ProjectRow[];
+  commonExpenseSources?: CommonExpenseSource[];
+  orbitExecutorIds?: string[];
   reconciliations: ReconciliationRow[];
 };
 
-type CashflowQueryDb = Pick<PrismaClient,
-  "charge" | "work" | "otherExpense" | "spendingPlanLine" | "cashflowOpeningBalance" |
-  "cashflowManualBalance" | "project" | "bankAccountReconciliation">;
+type CashflowExpenseDb = Pick<PrismaClient, "work" | "otherExpense" | "spendingPlanLine" | "project" | "client" | "executor">;
+type CashflowQueryDb = CashflowExpenseDb & Pick<PrismaClient,
+  "charge" | "cashflowOpeningBalance" | "cashflowManualBalance" | "bankAccountReconciliation">;
 
 export { cashflowWeekYear };
 
+export async function loadCashflowExpenseInputs(db: CashflowExpenseDb) {
+  const expense = { projectId: true, executorId: true, amount: true, workStatus: true, plannedPayAt: true, paidAt: true } as const;
+  const [works, otherExpenses, planLines, projects, clients, executors] = await Promise.all([
+    db.work.findMany({ select: expense }),
+    db.otherExpense.findMany({ select: expense }),
+    db.spendingPlanLine.findMany({ select: { year: true, projectId: true, executorId: true, week: true, amount: true } }),
+    db.project.findMany({ select: { id: true, name: true, shortName: true, type: true, status: true, clientId: true } }),
+    db.client.findMany({ select: { id: true, company: true, department: true } }),
+    db.executor.findMany({ select: { id: true, companyStatus: true } }),
+  ]);
+  return { works, otherExpenses, planLines, ...cashflowProjectCatalog(projects, clients, executors) };
+}
+
 export async function loadCashflowTables(db: CashflowQueryDb): Promise<CashflowTables> {
-  const [
-    charges,
-    works,
-    otherExpenses,
-    planLines,
-    openingBalances,
-    manualBalances,
-    activeProjects,
-    reconciliations,
-  ] = await Promise.all([
+  const [expenses, charges, openingBalances, manualBalances, reconciliations] = await Promise.all([
+    loadCashflowExpenseInputs(db),
     db.charge.findMany({ select: {
       amount: true, status: true, paidAt: true, paidPlanAt: true, order: { select: { projectId: true } },
     } }),
-    db.work.findMany({
-      select: { projectId: true, amount: true, workStatus: true, plannedPayAt: true, paidAt: true },
-    }),
-    db.otherExpense.findMany({
-      select: { projectId: true, amount: true, workStatus: true, plannedPayAt: true, paidAt: true },
-    }),
-    db.spendingPlanLine.findMany({
-      select: { year: true, projectId: true, week: true, amount: true },
-    }),
     db.cashflowOpeningBalance.findMany({ select: { year: true, amount: true } }),
     db.cashflowManualBalance.findMany({ select: { year: true, week: true, amount: true } }),
-    db.project.findMany({ where: { status: "active" }, select: { id: true, name: true, type: true } }),
     db.bankAccountReconciliation.findMany({
       select: { isoWeekYear: true, isoWeek: true, results: { select: { amount: true } } },
     }),
   ]);
-
-  return {
-    charges,
-    works,
-    otherExpenses,
-    planLines,
-    openingBalances,
-    manualBalances,
-    activeProjects,
-    reconciliations,
-  };
+  return { ...expenses, charges, openingBalances, manualBalances, reconciliations };
 }
 
 export function listCashflowExportYears(tables: CashflowTables, now = new Date()): number[] {
@@ -173,7 +165,7 @@ export function buildCashflowYear(tables: CashflowTables, year: number, now = ne
 function formatCashflowYear(tables: CashflowTables, year: number, ledger: CashflowLedgerYear, now: Date): CashflowYearData {
   const weeksInYear = ledger.income.length;
   const weeks = Array.from({ length: weeksInYear }, (_, index) => index + 1);
-  const { week: currentWeek, year: currentWeekYear } = cashflowWeekYear(now);
+  const { week: currentWeek, year: currentWeekYear } = cashflowCurrentWeek(now);
 
   const balanceInAccounts: (number | null)[] = new Array(weeksInYear).fill(null);
   for (const reconciliation of tables.reconciliations) {
@@ -208,7 +200,13 @@ function formatCashflowYear(tables: CashflowTables, year: number, ledger: Cashfl
     return accounts === null ? null : balance - accounts;
   });
 
-  const projects = ledger.projects.filter((project) => project.visible);
+  const sources = new Map((tables.commonExpenseSources ?? []).map((source) => [source.id, source]));
+  const projects = ledger.projects.filter((project) => project.visible && !sources.has(project.id));
+  const commonExpenseProjects = ledger.projects.flatMap((project) => {
+    const source = sources.get(project.id);
+    return source && (!source.archived || project.plan.some(Boolean) || project.iw.some(Boolean))
+      ? [{ ...project, archived: source.archived }] : [];
+  });
 
   const externalProjects = projects.filter((project) => project.type === "client");
   const internalProjects = projects.filter((project) => project.type !== "client");
@@ -245,6 +243,8 @@ function formatCashflowYear(tables: CashflowTables, year: number, ledger: Cashfl
     projects,
     externalProjects,
     internalProjects,
+    commonExpenseProjects,
+    commonExpenseWindows: weeks.map((_, i) => ledger.commonExpenseWindows[i] ?? null),
     aggregates: { projectExpenses, nonProjectExpenses, taxes, motivation },
     balanceInAccounts,
     discrepancy,
@@ -290,10 +290,8 @@ export function buildCashflowRange(
   const concat = <T,>(select: (data: CashflowYearData) => T[]): T[] =>
     parts.flatMap((part) => pick(select(part.data), part.indices));
 
-  const mergeProjects = (
-    select: (data: CashflowYearData) => CashflowProjectRow[]
-  ): CashflowProjectRow[] => {
-    const merged = new Map<string, CashflowProjectRow>();
+  const mergeProjects = <T extends CashflowProjectRow>(select: (data: CashflowYearData) => T[]): T[] => {
+    const merged = new Map<string, T>();
     const total = parts.reduce((sum, part) => sum + part.indices.length, 0);
     let offset = 0;
     for (const part of parts) {
@@ -301,9 +299,7 @@ export function buildCashflowRange(
         let target = merged.get(row.id);
         if (!target) {
           target = {
-            id: row.id,
-            name: row.name,
-            type: row.type,
+            ...row,
             plan: new Array(total).fill(0),
             iw: new Array(total).fill(0),
             iwPaid: new Array(total).fill(0),
@@ -341,7 +337,7 @@ export function buildCashflowRange(
     aggregateKeys.map((key) => [key, concat((data) => data.aggregates[key])])
   ) as CashflowYearData["aggregates"];
 
-  const { week: currentWeek, year: currentWeekYear } = cashflowWeekYear(now);
+  const { week: currentWeek, year: currentWeekYear } = cashflowCurrentWeek(now);
 
   return {
     weeks: parts.flatMap((part) =>
@@ -355,6 +351,9 @@ export function buildCashflowRange(
     projects: mergeProjects((data) => data.projects),
     externalProjects: mergeProjects((data) => data.externalProjects),
     internalProjects: mergeProjects((data) => data.internalProjects),
+    commonExpenseProjects: mergeProjects((data) => data.commonExpenseProjects ?? [])
+      .filter((source) => !source.archived || source.plan.some(Boolean) || source.iw.some(Boolean)),
+    commonExpenseWindows: concat((data) => data.commonExpenseWindows ?? []),
     aggregates,
     balanceInAccounts: concat((data) => data.balanceInAccounts),
     discrepancy: concat((data) => data.discrepancy),

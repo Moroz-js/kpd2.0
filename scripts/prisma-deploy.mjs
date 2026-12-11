@@ -1,6 +1,7 @@
 import { execSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { backfillCompanies } from "./backfill-companies.mjs";
 import {
   getDatabaseUrl,
   getMigrationDatabaseUrl,
@@ -26,8 +27,10 @@ console.log("[prisma] db push →", migrationUrl.split("@")[1]?.split("?")[0] ??
 
 execSync("node scripts/set-prisma-provider.mjs", { stdio: "inherit", cwd: root, env: process.env });
 
-execSync("npx prisma db push --skip-generate", {
+execSync("npx prisma db push", {
   stdio: "inherit",
   cwd: root,
   env: { ...process.env, DATABASE_URL: migrationUrl },
 });
+
+await backfillCompanies(migrationUrl);

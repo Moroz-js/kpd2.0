@@ -35,7 +35,9 @@ function dateHeading({ id, businessDate, cutoffAt }: ChartSeries["source"]) {
 function projectValues(series: ChartSeries, week: WeekHeader, projectId?: string) {
   const index = series.data.weeks.findIndex((item) => item.year === week.year && item.week === week.week);
   const projects = new Map(series.data.comparison?.projects.map((project) => [project.id, project]));
-  const summary = projectId === undefined ? series.data.comparison?.summary : projects.get(projectId);
+  const project = projectId === undefined ? undefined : projects.get(projectId);
+  const summary = projectId === undefined ? series.data.comparison?.summary
+    : project?.standaloneExpenseDP ? { ...project, expenseDP: project.standaloneExpenseDP } : project;
   return { index, projects, summary };
 }
 
@@ -44,7 +46,7 @@ function readAmount(amounts: CashflowWeekAmounts | undefined, metric: keyof Cash
   return value != null && Number.isFinite(value) ? value : null;
 }
 
-function ValueCells({ a, b, difference, expense = false }: {
+export function CashflowComparisonCells({ a, b, difference, expense = false }: {
   a: number | null;
   b: number | null;
   difference: number | null;
@@ -82,8 +84,8 @@ export function CashflowWeekComparison({ week, seriesA, seriesB, projectId, onCl
     const a = left.projects.get(id);
     const b = right.projects.get(id);
     const name = b?.name ?? a?.name;
-    const expenseA = readAmount(a, "expenseDP", left.index);
-    const expenseB = readAmount(b, "expenseDP", right.index);
+    const expenseA = readAmount(projectId === undefined ? a : left.summary, "expenseDP", left.index);
+    const expenseB = readAmount(projectId === undefined ? b : right.summary, "expenseDP", right.index);
     if (name === undefined || (projectId === undefined && !expenseA && !expenseB)) return [];
     const difference = left.index < 0 || right.index < 0 ? null : (expenseB ?? 0) - (expenseA ?? 0);
     return [{ id, name, expenseA, expenseB, difference }];
@@ -130,7 +132,7 @@ export function CashflowWeekComparison({ week, seriesA, seriesB, projectId, onCl
                         </Link>
                       ) : label}
                     </th>
-                    <ValueCells a={a} b={b} difference={a === null || b === null ? null : b - a} expense={expense} />
+                    <CashflowComparisonCells a={a} b={b} difference={a === null || b === null ? null : b - a} expense={expense} />
                   </tr>
                 );
               })}
@@ -147,7 +149,7 @@ export function CashflowWeekComparison({ week, seriesA, seriesB, projectId, onCl
                         className="underline underline-offset-2 hover:text-blue-700"
                       >{name}</Link>
                     </th>
-                    <ValueCells a={expenseA} b={expenseB} difference={difference} expense />
+                    <CashflowComparisonCells a={expenseA} b={expenseB} difference={difference} expense />
                   </tr>
                 ))}
                 {projects.length === 0 && (

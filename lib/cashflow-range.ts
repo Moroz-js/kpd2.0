@@ -68,6 +68,25 @@ export function isWeekInRange(year: number, week: number, range: CashflowRange):
   return toLocalDateString(weekEnd) >= start && toLocalDateString(weekStart) <= end;
 }
 
+/** В таблице кэшфлоу месяц начинается над неделей, в которую входит его первое число. */
+export function cashflowMonthGroups(weeks: readonly { year: number; week: number }[]) {
+  const groups: { label: string; count: number }[] = [];
+  const monthName = new Intl.DateTimeFormat("ru-RU", { month: "short" });
+  const labelFor = (date: Date) => `${monthName.format(date)} ${date.getFullYear()}`;
+  for (const { year, week } of weeks) {
+    const start = isoWeekStart(year, week);
+    const nextMonth = new Date(start.getFullYear(), start.getMonth() + 1, 1);
+    const end = new Date(start);
+    end.setDate(start.getDate() + 6);
+    const first = start.getDate() === 1 ? start : nextMonth <= end ? nextMonth : null;
+    const last = groups.at(-1);
+    const label = first ? labelFor(first) : last?.label ?? labelFor(start);
+    if (last?.label === label) last.count += 1;
+    else groups.push({ label, count: 1 });
+  }
+  return groups;
+}
+
 /** Календарные годы, которые нужно посчитать, чтобы покрыть период. */
 export function rangeYears(range: CashflowRange): number[] {
   const years: number[] = [];

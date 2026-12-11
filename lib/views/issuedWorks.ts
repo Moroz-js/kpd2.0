@@ -6,9 +6,26 @@
  * Изменения в Выставленных работах → обратно в источник (см. TDNB-14 §3.7/3.8).
  */
 
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getISOWeek } from "@/lib/iso-weeks";
 import { hasPersonalSmeta } from "@/lib/executor-personal-estimate";
+
+/** Та же пара источников, только виды работ и только внутри переданных проектов. */
+export async function listIssuedWorkTypes(project: Prisma.ProjectWhereInput, executionYear: number) {
+  const where = { project, executionYear };
+  const select = { projectId: true, executionMonth: true, workType: { select: { name: true } } } as const;
+  const [works, otherExpenses] = await Promise.all([
+    prisma.work.findMany({ where, select }), prisma.otherExpense.findMany({ where, select }),
+  ]);
+  const result = new Map<string, Set<string>>();
+  for (const row of [...works, ...otherExpenses]) {
+    const key = `${row.projectId}:${row.executionMonth}`;
+    if (!result.has(key)) result.set(key, new Set());
+    result.get(key)!.add(row.workType.name);
+  }
+  return result;
+}
 
 export type IssuedWorkSource = "personal" | "other-expense";
 

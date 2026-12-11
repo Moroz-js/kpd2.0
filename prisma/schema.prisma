@@ -14,13 +14,14 @@ model User {
   email        String   @unique
   password     String
   fullName     String
-  role         String // admin | responsible | executor
+  role         String // admin | responsible | executor | company_guest
   isSuperAdmin Boolean  @default(false)
   isActive     Boolean  @default(true)
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
 
   executor                 Executor?
+  companyGuest             CompanyGuest?
   responsibleProjects      Project[]             @relation("ProjectResponsible")
   responsibleForExecutors  Executor[]            @relation("ExecutorResponsible")
   otherExpensesCreated     OtherExpense[]        @relation("OtherExpenseCreatedBy")
@@ -99,12 +100,103 @@ model Executor {
   @@map("executors")
 }
 
+// ─────────────────── КОМПАНИИ И КАБИНЕТ ───────────────────
+
+model Company {
+  id        String   @id @default(cuid())
+  name      String   @unique
+  status    String   @default("active")
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  clients         Client[]
+  plans           CompanyPlan[]
+  groups          CompanyGroup[]
+  guests          CompanyGuest[]
+  projectGroups   CompanyProjectGroup[]
+  chargeOverrides CompanyChargeOverride[]
+
+  @@map("companies")
+}
+
+model CompanyPlan {
+  companyId String
+  company   Company @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  year      Int
+  amount    Float
+
+  @@id([companyId, year])
+  @@map("company_plans")
+}
+
+model CompanyGroup {
+  id         String   @id @default(cuid())
+  companyId  String
+  company    Company  @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  name       String
+  customer   String?
+  department String?
+  included   Boolean  @default(true)
+  fixed      Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  projects CompanyProjectGroup[]
+  charges  CompanyChargeOverride[]
+
+  @@unique([companyId, name])
+  @@unique([companyId, id])
+  @@map("company_groups")
+}
+
+model CompanyProjectGroup {
+  companyId String
+  company   Company      @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  projectId String
+  project   Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  groupId   String
+  group     CompanyGroup @relation(fields: [companyId, groupId], references: [companyId, id], onDelete: Restrict)
+
+  @@id([companyId, projectId])
+  @@index([companyId, groupId])
+  @@index([projectId])
+  @@map("company_project_groups")
+}
+
+model CompanyChargeOverride {
+  companyId String
+  company   Company       @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  chargeId  String
+  charge    Charge        @relation(fields: [chargeId], references: [id], onDelete: Cascade)
+  month     String?       // YYYY-MM
+  groupId   String?
+  group     CompanyGroup? @relation(fields: [companyId, groupId], references: [companyId, id], onDelete: Restrict)
+
+  @@id([companyId, chargeId])
+  @@index([companyId, groupId])
+  @@index([chargeId])
+  @@map("company_charge_overrides")
+}
+
+model CompanyGuest {
+  userId            String   @id
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  companyId         String
+  company           Company  @relation(fields: [companyId], references: [id], onDelete: Restrict)
+  credentialVersion Int      @default(0)
+  lastLoginAt       DateTime?
+
+  @@index([companyId])
+  @@map("company_guests")
+}
+
 // ─────────────────── КЛИЕНТЫ ───────────────────
 
 model Client {
   id         String   @id @default(cuid())
   name       String   @unique // computed: "{department} – {company}" (см. TDNB-21)
-  company    String
+  company    String   // Сохраняется для классификации, снимков и совместимости с импортом.
+  companyId  String?
+  companyRef Company? @relation(fields: [companyId], references: [id], onDelete: Restrict)
   department String
   status     String   @default("active") // active | archived
   createdAt  DateTime @default(now())
@@ -113,6 +205,7 @@ model Client {
   projects       Project[]
   counterparties Counterparty[]
 
+  @@index([companyId])
   @@map("clients")
 }
 
@@ -144,6 +237,7 @@ model Project {
   bankOperations      BankOperation[]
   recognitionRules    RecognitionRule[]
   uniqueForCounterparties Counterparty[] @relation("CounterpartyUniqueProject")
+  companyGroups       CompanyProjectGroup[]
 
   @@unique([clientId, shortName])
   @@index([responsibleUserId])
@@ -433,7 +527,8 @@ model Charge {
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
-  operationLinks BankOperationCharge[]
+  operationLinks   BankOperationCharge[]
+  companyOverrides CompanyChargeOverride[]
 
   @@index([bankAccountId])
   @@index([orderId])

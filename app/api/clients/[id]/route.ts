@@ -3,10 +3,11 @@ import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/permissions";
 import { updateClient } from "@/lib/services/clients";
+import { companyErrorResponse } from "@/lib/services/companies";
 
 const patchSchema = z.object({
-  company: z.string().min(1).optional(),
-  department: z.string().min(1).optional(),
+  companyId: z.string().min(1).optional(),
+  department: z.string().trim().min(1).optional(),
 });
 
 export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }> }) {
@@ -27,13 +28,6 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ id: string }>
     const updated = await updateClient(id, parsed.data, me.id);
     return NextResponse.json(updated);
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "Error";
-    if (msg.includes("Unique constraint")) {
-      return NextResponse.json(
-        { error: "Клиент с такой парой департамент/компания уже существует" },
-        { status: 409 }
-      );
-    }
-    return NextResponse.json({ error: msg }, { status: 500 });
+    return companyErrorResponse(e, "Клиент с такой парой департамент/компания уже существует");
   }
 }

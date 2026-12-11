@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { COMPANY_GUEST_ROLE } from "@/lib/company-cabinet-constants.mjs";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -44,7 +45,8 @@ export default function LoginPage() {
         u?.isResponsible === true &&
         u?.responsibleActive !== false);
 
-    if (role === "admin") router.push("/admin/cashflow");
+    if (role === COMPANY_GUEST_ROLE) router.replace("/cabinet");
+    else if (role === "admin") router.push("/admin/cashflow");
     else if (isPm) router.push("/responsible/projects");
     else if (role === "executor") router.push("/me");
     else router.refresh();

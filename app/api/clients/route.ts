@@ -3,6 +3,7 @@ import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/permissions";
 import { createClient, listClients } from "@/lib/services/clients";
+import { companyErrorResponse } from "@/lib/services/companies";
 
 export async function GET() {
   const me = await getSessionUser();
@@ -12,8 +13,8 @@ export async function GET() {
 }
 
 const createSchema = z.object({
-  company: z.string().min(1, "Введите компанию"),
-  department: z.string().min(1, "Введите департамент"),
+  companyId: z.string().min(1, "Выберите компанию"),
+  department: z.string().trim().min(1, "Введите департамент"),
 });
 
 export async function POST(req: Request) {
@@ -33,13 +34,6 @@ export async function POST(req: Request) {
     const created = await createClient(parsed.data, me.id);
     return NextResponse.json(created, { status: 201 });
   } catch (e) {
-    const msg = e instanceof Error ? e.message : "Error";
-    if (msg.includes("Unique constraint")) {
-      return NextResponse.json(
-        { error: "Клиент с такой парой департамент/компания уже существует" },
-        { status: 409 }
-      );
-    }
-    return NextResponse.json({ error: msg }, { status: 500 });
+    return companyErrorResponse(e, "Клиент с такой парой департамент/компания уже существует");
   }
 }

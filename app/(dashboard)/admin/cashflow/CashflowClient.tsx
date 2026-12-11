@@ -7,8 +7,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import { getISOWeek, getISOWeekYear, isoWeekStart, toLocalDateString } from "@/lib/iso-weeks";
-import { rangeToQuery, type CashflowRange } from "@/lib/cashflow-range";
+import { isoWeekStart, toLocalDateString } from "@/lib/iso-weeks";
+import { cashflowCurrentWeek } from "@/lib/cashflow-weeks.mjs";
+import { cashflowMonthGroups, rangeToQuery, type CashflowRange } from "@/lib/cashflow-range";
 import { CashflowRangePicker } from "./CashflowRangePicker";
 import { CashflowOpeningBalance } from "./CashflowOpeningBalance";
 import { fetchCashflowJson } from "./cashflow-fetch";
@@ -16,6 +17,8 @@ import { isCashflowId } from "./cashflow-view";
 import { useCashflowView } from "./useCashflowView";
 import { formatMoneyWhole } from "@/lib/format";
 import { CashflowChart } from "./CashflowChart";
+import { CommonExpenseBreakdown, type CommonExpenseDetail } from "./CommonExpenseBreakdown";
+import type { CashflowRangeData } from "@/lib/services/cashflow";
 import { CashflowCommentCell as EditableCommentCell } from "@/components/ui-custom/CashflowCommentCell";
 import { useComparison } from "@/components/ComparisonProvider";
 import {
@@ -85,29 +88,7 @@ type ProjectRow = {
   cashflow: number[];
 };
 
-type Aggregates = {
-  projectExpenses: number[];
-  nonProjectExpenses: number[];
-  taxes: number[];
-  motivation: number[];
-};
-
-type CashflowData = {
-  weeks: WeekHeader[];
-  openingBalance: number;
-  openingBalances: Record<number, number>;
-  openingBalanceOverrides: Record<number, number>;
-  summary: SummaryRows;
-  projects: ProjectRow[];
-  externalProjects: ProjectRow[];
-  internalProjects: ProjectRow[];
-  aggregates: Aggregates;
-  balanceInAccounts: (number | null)[];
-  discrepancy: (number | null)[];
-  discrepancyDPFact: number[];
-  currentWeek: number;
-  currentWeekYear: number;
-};
+type Aggregates = CashflowRangeData["aggregates"];
 
 type SummaryDef = {
   key: Exclude<keyof SummaryRows, "manualBalance">;
@@ -340,8 +321,7 @@ export function CashflowClient() {
   const comparison = useComparison();
   const { view, update } = useCashflowView();
   const now = new Date();
-  const currentISOWeek = getISOWeek(now);
-  const currentISOYear = getISOWeekYear(now);
+  const { week: currentISOWeek, year: currentISOYear } = cashflowCurrentWeek(now);
   if (!view) return <div className="m-auto text-sm text-neutral-500">Загрузка…</div>;
 
   return (
@@ -389,7 +369,8 @@ function CashflowTable({ range, showOldWeeks, onToggleOldWeeks, currentISOWeek, 
   const tableUrl = `/api/cashflow?${rangeQuery}&source=${encodeURIComponent(comparison.activeSource)}`;
   const validSource = isCashflowId(comparison.activeSource);
   const [discrepancyModal, setDiscrepancyModal] = useState<DiscrepancyModalState>(null);
-  const { data, error, mutate } = useSWR<CashflowData>(validSource ? tableUrl : null, fetchCashflowJson);
+  const [commonExpenseDetail, setCommonExpenseDetail] = useState<CommonExpenseDetail | null>(null);
+  const { data, error, mutate } = useSWR<CashflowRangeData>(validSource ? tableUrl : null, fetchCashflowJson);
 
   const { data: cellMeta, mutate: mutateCellMeta } = useSWR<Record<string, CashflowCellMeta>>(
     readOnly ? null : `/api/cashflow/comments?${rangeQuery}`,
@@ -461,6 +442,8 @@ function CashflowTable({ range, showOldWeeks, onToggleOldWeeks, currentISOWeek, 
   const { summary, aggregates, balanceInAccounts, discrepancy, discrepancyDPFact } = data;
   const externalProjects = [...(data.externalProjects ?? data.projects ?? [])].sort((a, b) => a.name.localeCompare(b.name, "ru"));
   const internalProjects = [...(data.internalProjects ?? [])].sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  const commonExpenseProjects = [...(data.commonExpenseProjects ?? [])]
+    .sort((a, b) => Number(a.archived) - Number(b.archived) || a.name.localeCompare(b.name, "ru"));
 
   const numCls = "px-2 py-1 text-right text-xs tabular-nums whitespace-nowrap border-r border-neutral-100 last:border-0";
   const tdCls = numCls;
@@ -527,27 +510,7 @@ function CashflowTable({ range, showOldWeeks, onToggleOldWeeks, currentISOWeek, 
     );
   }
 
-  // Месяц начинается над ISO-неделей, которая содержит его первое число.
-  const visibleMonthGroups: { label: string; count: number }[] = [];
-  const monthFormatter = new Intl.DateTimeFormat("ru-RU", { month: "short" });
-  let activeMonthLabel: string | null = null;
-  for (const wh of visibleWeeks) {
-    const start = isoWeekStart(wh.year, wh.week);
-    let label: string | null = null;
-    for (let i = 0; i < 7; i++) {
-      const d = new Date(start);
-      d.setDate(start.getDate() + i);
-      if (d.getDate() === 1) {
-        label = `${monthFormatter.format(d)} ${d.getFullYear()}`;
-        break;
-      }
-    }
-    label = label ?? activeMonthLabel ?? `${monthFormatter.format(start)} ${start.getFullYear()}`;
-    activeMonthLabel = label;
-    const last = visibleMonthGroups[visibleMonthGroups.length - 1];
-    if (last && last.label === label) last.count++;
-    else visibleMonthGroups.push({ label, count: 1 });
-  }
+  const visibleMonthGroups = cashflowMonthGroups(visibleWeeks);
 
   function rowTotal(arr: number[]) { return arr.reduce((a, b) => a + b, 0); }
 
@@ -555,7 +518,8 @@ function CashflowTable({ range, showOldWeeks, onToggleOldWeeks, currentISOWeek, 
   const allProjectsForModal = [...externalProjects, ...internalProjects];
 
   function getDiscrepancyProjectsForWeek(weekIdx: number) {
-    return allProjectsForModal
+    const projects = data?.commonExpenseWindows?.[weekIdx] ? allProjectsForModal : [...allProjectsForModal, ...commonExpenseProjects];
+    return projects
       .map(p => {
         const paid = (p.iwPaid ?? [])[weekIdx] ?? 0;
         const plan = p.plan[weekIdx] ?? 0;
@@ -677,7 +641,7 @@ function CashflowTable({ range, showOldWeeks, onToggleOldWeeks, currentISOWeek, 
                                 key={`${wYear}:${amount}:${manual}`}
                                 year={wYear} amount={amount} manual={manual} readOnly={readOnly}
                                 onSaved={async () => {
-                                  await mutate(() => fetchCashflowJson<CashflowData>(tableUrl), { revalidate: false });
+                                  await mutate(() => fetchCashflowJson<CashflowRangeData>(tableUrl), { revalidate: false });
                                 }}
                               />
                             </CashflowCommentCell>
@@ -902,6 +866,7 @@ function CashflowTable({ range, showOldWeeks, onToggleOldWeeks, currentISOWeek, 
               {/* Aggregate rows */}
               {aggregates && AGGREGATE_DEFS.map(def => {
                 const arr = aggregates[def.key];
+                if (!arr) return null;
                 const total = rowTotal(arr);
                 return (
                   <tr key={`agg-${def.key}`} className="border-b border-neutral-100 hover:bg-neutral-50">
@@ -937,10 +902,47 @@ function CashflowTable({ range, showOldWeeks, onToggleOldWeeks, currentISOWeek, 
                   iw: "План-факт расходов из работ",
                   charges: "План доходов",
                 };
-                const extProjects = externalProjects;
-                const intProjects = internalProjects;
-                const allInBlock = [...extProjects, ...intProjects];
-                const hasInternal = intProjects.length > 0;
+                const intProjects = blockKey === "charges"
+                  ? [...internalProjects, ...commonExpenseProjects.filter((p) => p.charges.some(Boolean))]
+                  : internalProjects;
+                const sources = blockKey === "charges" ? [] : commonExpenseProjects;
+                const unallocated = blockKey !== "charges" && sources.some((p) => p[blockKey].some((amount, idx) =>
+                  amount !== 0 && !data.commonExpenseWindows?.[idx]));
+                const renderProject = (p: ProjectRow, muted: boolean, source?: { archived: boolean }) => {
+                  const arr = p[blockKey];
+                  return (
+                    <tr key={`${blockKey}-${p.id}`} className="border-b border-neutral-100 hover:bg-neutral-50">
+                      <td className={cn(stickyLbl, "font-normal", muted && "text-neutral-500")} title={p.name}>
+                        <div className="flex items-center gap-1">
+                          <Link href={`/admin/projects/${p.id}`} className="truncate hover:text-blue-600 hover:underline">
+                            {p.name}
+                          </Link>
+                          {source?.archived && <span className="shrink-0 rounded bg-neutral-100 px-1 text-neutral-600">архивный</span>}
+                        </div>
+                      </td>
+                      <td className={cn(stickyTotal, muted && "text-neutral-500", source?.archived && "font-normal")}>
+                        {fmt(rowTotal(arr))}
+                      </td>
+                      {visibleWeekIndices.map((idx) => {
+                        const amount = arr[idx] ?? 0;
+                        const week = weeks[idx];
+                        const window = data.commonExpenseWindows?.[idx] ?? null;
+                        const warning = source && !source.archived && amount !== 0 && window &&
+                          (window.end.week !== week.week || window.end.year !== week.year);
+                        return renderWeekCell(`project:${p.id}:${blockKey}`, idx, source && amount !== 0 ? (
+                          <button type="button" className={cn("underline decoration-dotted underline-offset-2 hover:decoration-solid", !source.archived && "font-medium")}
+                            aria-label={`Распределение: ${p.name}, неделя ${week.week}/${String(week.year).slice(-2)}, ${blockLabels[blockKey]}`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setCommonExpenseDetail({ name: p.name, archived: source.archived, amount, ...week, window });
+                            }}>
+                            {fmt(amount)}
+                          </button>
+                        ) : fmt(amount), warning ? "text-red-700" : muted ? "text-neutral-500" : undefined);
+                      })}
+                    </tr>
+                  );
+                };
 
                 return (
                   <React.Fragment key={blockKey}>
@@ -952,63 +954,26 @@ function CashflowTable({ range, showOldWeeks, onToggleOldWeeks, currentISOWeek, 
                       <td className={cn(stickyTotal, "bg-neutral-50")} />
                       <td colSpan={visibleWeeks.length} className="bg-neutral-50" />
                     </tr>
-                    {extProjects.map(p => {
-                      const arr = blockKey === "plan" ? p.plan : blockKey === "iw" ? p.iw : p.charges;
-                      return (
-                        <tr key={`${blockKey}-${p.id}`} className="border-b border-neutral-100 hover:bg-neutral-50">
-                          <td className={cn(stickyLbl, "font-normal")} title={p.name}>
-                            <Link
-                              href={`/admin/projects/${p.id}`}
-                              className="block truncate hover:text-blue-600 hover:underline"
-                            >
-                              {p.name}
-                            </Link>
-                          </td>
-                          <td className={cn(stickyTotal, "font-medium")}>
-                            {fmt(rowTotal(arr))}
-                          </td>
-                          {visibleWeekIndices.map((idx) =>
-                            renderWeekCell(
-                              `project:${p.id}:${blockKey}`,
-                              idx,
-                              fmt(arr[idx] ?? 0)
-                            )
-                          )}
-                        </tr>
-                      );
-                    })}
-                    {hasInternal && (
+                    {externalProjects.map((project) => renderProject(project, false))}
+                    {intProjects.length > 0 && (
                       <tr>
-                        <td colSpan={visibleWeeks.length + 2} className="border-t-2 border-neutral-300 bg-neutral-100 h-0.5 p-0" />
+                        <td colSpan={visibleWeeks.length + 2} className="h-0.5 border-t-2 border-neutral-300 bg-neutral-100 p-0" />
                       </tr>
                     )}
-                    {intProjects.map(p => {
-                      const arr = blockKey === "plan" ? p.plan : blockKey === "iw" ? p.iw : p.charges;
-                      return (
-                        <tr key={`${blockKey}-${p.id}`} className="border-b border-neutral-100 hover:bg-neutral-50">
-                          <td className={cn(stickyLbl, "font-normal text-neutral-500")} title={p.name}>
-                            <Link
-                              href={`/admin/projects/${p.id}`}
-                              className="block truncate hover:text-blue-600 hover:underline"
-                            >
-                              {p.name}
-                            </Link>
+                    {intProjects.map((project) => renderProject(project, true))}
+                    {sources.length > 0 && (
+                      <>
+                        <tr className="border-y bg-neutral-50">
+                          <td className={cn(stickyLbl, "whitespace-normal bg-neutral-50 text-neutral-600")}>
+                            {unallocated ? "Общепроектные расходы" :
+                              "Не входят в итоги: распределены по клиентским проектам"}
                           </td>
-                          <td className={cn(stickyTotal, "font-medium text-neutral-500")}>
-                            {fmt(rowTotal(arr))}
-                          </td>
-                          {visibleWeekIndices.map((idx) =>
-                            renderWeekCell(
-                              `project:${p.id}:${blockKey}`,
-                              idx,
-                              fmt(arr[idx] ?? 0),
-                              "text-neutral-500"
-                            )
-                          )}
+                          <td colSpan={visibleWeeks.length + 1} />
                         </tr>
-                      );
-                    })}
-                    {allInBlock.length === 0 && (
+                        {sources.map((project) => renderProject(project, true, project))}
+                      </>
+                    )}
+                    {externalProjects.length === 0 && intProjects.length === 0 && sources.length === 0 && (
                       <tr><td colSpan={visibleWeeks.length + 2} className={cn(stickyLbl, "text-neutral-400 font-normal")}>Нет данных</td></tr>
                     )}
                   </React.Fragment>
@@ -1018,6 +983,8 @@ function CashflowTable({ range, showOldWeeks, onToggleOldWeeks, currentISOWeek, 
           </table>
         </div>
       </div>
+
+      {commonExpenseDetail && <CommonExpenseBreakdown detail={commonExpenseDetail} onClose={() => setCommonExpenseDetail(null)} />}
 
       {/* Модал: расхождение план/факт в ДП по проектам */}
       <Dialog open={discrepancyModal !== null} onOpenChange={(open) => !open && setDiscrepancyModal(null)}>
