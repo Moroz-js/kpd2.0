@@ -59,7 +59,7 @@ describe("сводка кабинета", () => {
     expect(cabinetRunningTotal(main, 7)).toEqual([100, 100, 100, 100, 100, 100, 220, 290, 290, 370, 370, 570]);
   });
 
-  it("строит проекцию от факта до плана декабря и ищет пересечение только на участке от июля", () => {
+  it("строит проекцию до декабря и ищет пересечение факта с планом с января", () => {
     const current = buildCabinetTrend(main, 7, 250);
     expect(current.points[6]).toMatchObject({ paid: 220, projection: 220 });
     expect(current.points.at(-1)).toMatchObject({ paid: null, projection: 570 });
@@ -67,7 +67,8 @@ describe("сводка кабинета", () => {
     const historical = buildCabinetTrend(main, 12, 250);
     expect(historical.intersection).toBeCloseTo(9.375);
     expect(historical.points.at(-1)?.projection).toBeNull();
-    expect(buildCabinetTrend(main, 12, 100).intersection).toBeNull();
+    expect(buildCabinetTrend(main, 12, 100).intersection).toBe(1);
+    expect(buildCabinetTrend(main, 7, 160).intersection).toBe(6.5);
   });
 
   it("не открывает настройки через параметр вкладки у гостя и в предпросмотре", () => {

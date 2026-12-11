@@ -41,7 +41,7 @@ export function InvoiceDate({ invoice, short = false }: { invoice: CabinetInvoic
 }
 
 export function WorkTypes({ types, missing = false }: { types: string[]; missing?: boolean }) {
-  if (!types.length) return missing ? <span className="text-orange-700">Нет работ в СУП за месяц</span> : <span className="text-neutral-400">—</span>;
+  if (!types.length) return missing ? <span className="text-orange-700">Не было оплаченных работ</span> : <span className="text-neutral-400">—</span>;
   return <div className="flex flex-wrap gap-1">
     {types.map((type) => <Badge key={type} className="whitespace-normal" variant="secondary">{type}</Badge>)}
   </div>;

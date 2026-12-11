@@ -26,7 +26,7 @@ export function CabinetTrend({ name, months, actualMonths, clientPlan }: {
               <div className="rounded-md border bg-white px-2 py-1 text-xs shadow-sm">{formatMoneyRub(value)}</div>
             );
           }} />
-          {clientPlan !== null && <ReferenceLine segment={[{ x: 7, y: clientPlan }, { x: 12, y: clientPlan }]} stroke="#171717" strokeWidth={1.5}>
+          {clientPlan !== null && <ReferenceLine y={clientPlan} stroke="#171717" strokeWidth={1.5} strokeDasharray="5 4">
             <Label value={`План ${name} · ${formatMoneyRub(clientPlan)}`} position="insideTopRight" offset={6} fontSize={11} />
           </ReferenceLine>}
           {clientPlan !== null && intersection !== null && <ReferenceLine segment={[{ x: intersection, y: low }, { x: intersection, y: clientPlan }]}

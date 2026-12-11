@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ConfirmDialog } from "@/components/ui-custom/ConfirmDialog";
 import { FilterResetButton } from "@/components/ui-custom/FilterResetButton";
@@ -23,16 +24,16 @@ import { ClientsTabs } from "../ClientsTabs";
 
 type Row = Awaited<ReturnType<typeof listCompanies>>[number];
 const statuses = [{ value: "active", label: "Активные" }, { value: "archived", label: "Архивные" }];
-const clientPresence = [{ value: "yes", label: "Да" }, { value: "no", label: "Нет" }];
+const clientPresenceLabels = { all: "Все компании", yes: "Да", no: "Нет" };
 
 export function CompaniesClient({ rows }: { rows: Row[] }) {
   const router = useRouter();
   const [status, setStatus] = useState(["active"]);
-  const [hasClients, setHasClients] = useState<string[]>([]);
+  const [clientPresence, setClientPresence] = useState<keyof typeof clientPresenceLabels>("all");
   const [editing, setEditing] = useState<Row | "new" | null>(null);
   const [archive, setArchive] = useState<Row | null>(null);
   const visible = rows.filter((r) => !status.length || status.includes(r.status))
-    .filter((r) => !hasClients.length || hasClients.includes(r.departments.length ? "yes" : "no"))
+    .filter((r) => clientPresence === "all" || (r.departments.length > 0) === (clientPresence === "yes"))
     .sort((a, b) => a.name.localeCompare(b.name, "ru"));
 
   async function save(id: string | null, input: { name: string } | { status: string }) {
@@ -55,12 +56,19 @@ export function CompaniesClient({ rows }: { rows: Row[] }) {
       <PageHeader title="Клиенты" actions={<Button onClick={() => setEditing("new")}><Plus />Добавить компанию</Button>} />
       <ClientsTabs companies />
       <div className="mb-4 flex flex-wrap items-center gap-2">
-        <FilterResetButton active={status.length > 0 || hasClients.length > 0} onClick={() => {
+        <FilterResetButton active={status.length > 0 || clientPresence !== "all"} onClick={() => {
           setStatus([]);
-          setHasClients([]);
+          setClientPresence("all");
         }} />
         <MultiSelectFilter label="Статус" options={statuses} value={status} onChange={setStatus} />
-        <MultiSelectFilter label="Есть клиенты" options={clientPresence} value={hasClients} onChange={setHasClients} />
+        <Select value={clientPresence} onValueChange={(value) => setClientPresence(value ?? "all")}>
+          <SelectTrigger aria-label="Есть клиенты" className={cn("rounded-md bg-white text-xs", clientPresence !== "all" && "border-neutral-400 bg-neutral-50")}>
+            <SelectValue>{clientPresence === "all" ? "Есть клиенты" : `Есть клиенты: ${clientPresenceLabels[clientPresence]}`}</SelectValue>
+          </SelectTrigger>
+          <SelectContent align="start" alignItemWithTrigger={false}>
+            {Object.entries(clientPresenceLabels).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}
+          </SelectContent>
+        </Select>
       </div>
       <Table className={cn(compactTable, "min-w-[620px]")} containerClassName="min-h-0 flex-1 overflow-auto rounded-md border bg-white">
         <TableHeader>

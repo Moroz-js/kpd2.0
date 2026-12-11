@@ -113,12 +113,12 @@ export function buildCabinetTrend(months: CabinetMonth[], actualMonths: number, 
   }));
   let intersection: number | null = null;
   if (clientPlan !== null) {
-    for (let i = 6; i < actualMonths; i++) {
+    for (let i = 0; i < actualMonths; i++) {
       if (totals[i] === clientPlan) {
         intersection = i + 1;
         break;
       }
-      if (i >= 7 && (totals[i - 1] - clientPlan) * (totals[i] - clientPlan) < 0) {
+      if (i > 0 && (totals[i - 1] - clientPlan) * (totals[i] - clientPlan) < 0) {
         intersection = i + (clientPlan - totals[i - 1]) / (totals[i] - totals[i - 1]);
         break;
       }
