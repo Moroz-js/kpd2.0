@@ -42,7 +42,7 @@ export async function listCompanies() {
     prisma.company.findMany({
       select: {
         id: true, name: true, status: true, createdAt: true,
-        clients: { select: { company: true, department: true } },
+      clients: { select: { id: true, company: true, name: true, department: true } },
         _count: { select: { guests: { where: { user: { isActive: true, role: COMPANY_GUEST_ROLE } } } } },
       },
       orderBy: { name: "asc" },
@@ -62,13 +62,17 @@ export async function listCompanies() {
       revenues.set(client.companyId, (revenues.get(client.companyId) ?? 0) + charge.amount);
     }
   }
-  return companies.map(({ id, name, status, createdAt, clients, _count }) => ({
-    id, name, status, createdAt: createdAt.toISOString(),
-    departments: clients.filter((client) => client.company === name).map((client) => client.department)
-      .sort((a, b) => a.localeCompare(b, "ru")),
-    guests: status === "active" ? _count.guests : 0,
-    revenue: revenues.get(id) ?? 0,
-  }));
+  return companies.map(({ id, name, status, createdAt, clients, _count }) => {
+    const linkedClients = clients.filter((client) => client.company === name)
+      .sort((a, b) => a.department.localeCompare(b.department, "ru") || a.name.localeCompare(b.name, "ru"));
+    return {
+      id, name, status, createdAt: createdAt.toISOString(),
+      departments: linkedClients.map((client) => client.department),
+      clients: linkedClients.map(({ id, name, department }) => ({ id, name, department })),
+      guests: status === "active" ? _count.guests : 0,
+      revenue: revenues.get(id) ?? 0,
+    };
+  });
 }
 
 export function createCompany(name: string) {

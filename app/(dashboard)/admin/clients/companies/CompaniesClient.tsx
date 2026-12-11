@@ -33,7 +33,7 @@ export function CompaniesClient({ rows }: { rows: Row[] }) {
   const [editing, setEditing] = useState<Row | "new" | null>(null);
   const [archive, setArchive] = useState<Row | null>(null);
   const visible = rows.filter((r) => !status.length || status.includes(r.status))
-    .filter((r) => clientPresence === "all" || (r.departments.length > 0) === (clientPresence === "yes"))
+    .filter((r) => clientPresence === "all" || (r.clients.length > 0) === (clientPresence === "yes"))
     .sort((a, b) => a.name.localeCompare(b.name, "ru"));
 
   async function save(id: string | null, input: { name: string } | { status: string }) {
@@ -92,8 +92,14 @@ export function CompaniesClient({ rows }: { rows: Row[] }) {
               </TableCell>
               <TableCell className={compactCell}>
                 <div className="flex flex-wrap gap-1">
-                  {r.departments.map((name) => <Badge key={name} variant="secondary" className="whitespace-normal">{name}</Badge>)}
-                  {!r.departments.length && "—"}
+                  {r.clients.map((client) => {
+                    const department = client.department.trim();
+                    return <Badge key={client.id} variant="secondary" className="whitespace-normal"
+                      title={department ? client.name : "Департамент не указан"}>
+                      {department || client.name.trim() || "Без департамента"}
+                    </Badge>;
+                  })}
+                  {!r.clients.length && "—"}
                 </div>
               </TableCell>
               <TableCell className={cn(compactCell, "text-right tabular-nums")}>{formatMoney(r.revenue)}</TableCell>
