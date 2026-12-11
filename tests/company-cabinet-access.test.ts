@@ -149,7 +149,8 @@ describe("DTO кабинета", () => {
     expect(data).toMatchObject({ year: 2026, plans: [], annual: [], invoiceYears: [2026] });
     expect(data?.invoices.map(({ id, groupId }) => [id, groupId])).toEqual([["charge", "g1"], ["ungrouped", null]]);
     expect(data?.selected?.amount).toBeNull();
-    expect(data?.selected?.main[6]).toEqual({ plan: 30, paid: 30, count: 1 });
+    expect(data?.selected?.main[6]).toEqual({ plan: 45, paid: 45, count: 2 });
+    expect(data?.selected?.groups.map(({ id }) => id)).toEqual(["g1"]);
     expect(data?.settings?.projects.find(({ id }) => id === ungrouped.id)?.amount).toBe(15);
   });
 

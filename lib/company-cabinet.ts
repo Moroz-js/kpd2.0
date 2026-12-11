@@ -66,10 +66,14 @@ export function buildCabinetYear(year: number, groups: { id: string; included: b
   const excluded = emptyCabinetMonths();
   const groupRows = new Map(groups.map(({ id, included }) => [id, { included, months: emptyCabinetMonths() }]));
   for (const charge of charges) {
-    if (!charge.month?.startsWith(`${year}-`) || !charge.groupId) continue;
+    if (!charge.month?.startsWith(`${year}-`)) continue;
+    const monthIndex = Number(charge.month.slice(-2)) - 1;
+    if (charge.groupId === null) {
+      addCabinetCharge(main, monthIndex, charge);
+      continue;
+    }
     const group = groupRows.get(charge.groupId);
     if (!group) continue;
-    const monthIndex = Number(charge.month.slice(-2)) - 1;
     addCabinetCharge(group.months, monthIndex, charge);
     addCabinetCharge(group.included ? main : excluded, monthIndex, charge);
   }

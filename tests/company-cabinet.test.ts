@@ -39,7 +39,7 @@ describe("сводка кабинета", () => {
   const charges = [
     charge(100, "2026-01"), charge(20, "2026-01", "to_pay"), charge(50, "2026-06", "planned"),
     charge(120, "2026-07"), charge(80, "2026-10"), charge(200, "2026-12", "planned"),
-    charge(1000, "2026-07", "paid", "excluded"), charge(2000, "2026-07", "paid", null),
+    charge(1000, "2026-07", "paid", "excluded"),
     charge(400, "2027-01"),
   ];
   const { main, excluded, groupRows } = buildCabinetYear(2026, groups, charges);
@@ -53,6 +53,21 @@ describe("сводка кабинета", () => {
     expect(excluded[6]).toEqual({ count: 1, plan: 1000, paid: 1000 });
     expect(groupRows.get("core")?.months[0]).toEqual({ count: 2, plan: 120, paid: 100 });
     expect(cabinetTotals(buildCabinetYear(2027, groups, charges).main, 0)).toMatchObject({ plan: 400, fact: 0 });
+  });
+
+  it("включает начисления без группы в основной блок до назначения группы", () => {
+    const paid = charge(200, "2026-07", "paid", null);
+    const planned = charge(40, "2026-08", "planned", null);
+    const unassigned = buildCabinetYear(2026, [], [paid, planned, { ...paid, month: null }]);
+
+    expect(cabinetTotals(unassigned.main, 7)).toMatchObject({ plan: 240, fact: 200 });
+    expect(unassigned.groupRows.size).toBe(0);
+
+    const assigned = buildCabinetYear(2026, groups, [
+      { ...paid, groupId: "core" }, { ...planned, groupId: "excluded" },
+    ]);
+    expect(cabinetTotals(assigned.main, 7)).toMatchObject({ plan: 200, fact: 200 });
+    expect(cabinetTotals(assigned.excluded, 7)).toMatchObject({ plan: 40, fact: 0 });
   });
 
   it("использует нарастающий оплаченный итог до текущего месяца и плановый — после", () => {
