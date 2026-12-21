@@ -21,8 +21,6 @@ export type CashflowWeekAmounts = Pick<CashflowBalanceResult, "balanceStartDP" |
 export type CashflowWeekProject = CashflowWeekAmounts & {
   id: string;
   name: string;
-  /** Source-project expense before allocation; used only when the source itself is selected. */
-  standaloneExpenseDP?: number[];
 };
 
 // Shared implementation also runs in the standalone snapshot worker (no TS loader).

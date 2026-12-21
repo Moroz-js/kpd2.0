@@ -6,6 +6,7 @@
 import ExcelJS from "exceljs";
 import { prisma } from "@/lib/db";
 import { cashflowMonthGroups } from "@/lib/cashflow-range";
+import { COMPANY_COMMON_EXPENSE_LABEL, PROJECT_COMMON_EXPENSE_LABEL } from "@/lib/common-expenses.mjs";
 import type { buildProjectDashboard } from "@/lib/project-dashboard";
 import {
   buildCashflowYears,
@@ -47,6 +48,12 @@ function styleLabel(cell: ExcelJS.Cell, opts?: { italic?: boolean; bold?: boolea
   };
   cell.alignment = { vertical: "middle", horizontal: opts?.align ?? "left", indent: 1 };
   cell.border = BORDERS;
+}
+
+function wrapRowLabel(row: ExcelJS.Row) {
+  const cell = row.getCell(1);
+  cell.alignment = { ...cell.alignment, wrapText: true };
+  row.height = 28;
 }
 
 function styleMoney(
@@ -114,6 +121,7 @@ function addSectionRow(sheet: ExcelJS.Worksheet, title: string, weekCount: numbe
     cell.fill = SECTION_FILL;
     cell.border = BORDERS;
   }
+  return row;
 }
 
 type MetricStyle = { total?: number | null; italic?: boolean; muted?: boolean; dangerZero?: boolean; format?: string };
@@ -129,6 +137,7 @@ function addMetricRow(
   styleLabel(row.getCell(1), { italic: opts?.italic ?? true, muted: true, align: "right" });
   styleMoney(row.getCell(2), opts?.total === undefined ? sum(values.map((value) => value ?? 0)) : opts.total, opts);
   writeWeekValues(row, values, currentWeek, opts);
+  return row;
 }
 
 function addProjectRows(
@@ -238,9 +247,7 @@ function writeCashflowSheet(workbook: ExcelJS.Workbook, name: string, data: Cash
     addSectionRow(sheet, label, weeks.length);
     if (allProjects.length || !common.length) writeProjectRows(sheet, allProjects, (project) => project[key], weeks.length, currentWeek, format);
     if (common.length) {
-      const someUnallocated = common.some((source) => source[key].some((amount, i) => amount && !data.commonExpenseWindows?.[i]));
-      addSectionRow(sheet, someUnallocated ? "Общепроектные расходы" :
-        "Не входят в итоги — учтены через распределённые доли в проектах", weeks.length);
+      wrapRowLabel(addSectionRow(sheet, COMPANY_COMMON_EXPENSE_LABEL, weeks.length));
       writeProjectRows(sheet, common, (project) => project[key], weeks.length, currentWeek, format);
     }
   }
@@ -305,7 +312,8 @@ function writeProjectSheet(sheet: ExcelJS.Worksheet, project: ProjectWorkbookShe
   function addCommonExpenses(key: "estimate" | "plan") {
     const lines = commonExpenses.filter((source) => !source.archived || source[key].some(Boolean));
     if (!lines.length) return;
-    addRow("Общепроектные расходы", weeks.map((_, i) => sum(lines.map((source) => source[key][i]))));
+    const totals = weeks.map((_, i) => sum(lines.map((source) => source[key][i])));
+    wrapRowLabel(addRow(PROJECT_COMMON_EXPENSE_LABEL, totals));
     for (const source of lines) {
       addRow(source.archived ? `${source.shortName} (архивный)` : source.shortName, source[key],
         { italic: false, muted: source.archived });
