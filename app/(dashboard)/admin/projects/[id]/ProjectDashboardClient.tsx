@@ -29,7 +29,6 @@ import { CashflowCommentCell } from "@/components/ui-custom/CashflowCommentCell"
 import { usePersistedInterfaceState } from "@/components/PersistedInterfaceState";
 import { useComparison } from "@/components/ComparisonProvider";
 import type { buildProjectDashboard } from "@/lib/project-dashboard";
-import { PROJECT_COMMON_EXPENSE_LABEL } from "@/lib/common-expenses.mjs";
 import {
   compareExecutorNames,
   isUnknownExecutorName,
@@ -930,10 +929,9 @@ export function ProjectDashboardClient({ projectId, isAdmin, canManagePlan }: { 
     return (
       <>
         <tr className="border-b bg-neutral-50">
-          <td className={cn(stickyLbl, "whitespace-normal bg-neutral-50")}>
-            <button type="button" aria-expanded={expanded} className="inline-flex items-center gap-1 text-left" onClick={toggle}>
-              <SectionChevron expanded={expanded} />
-              <span>{PROJECT_COMMON_EXPENSE_LABEL}</span>
+          <td className={cn(stickyLbl, "bg-neutral-50")}>
+            <button type="button" aria-expanded={expanded} className="inline-flex items-center gap-1" onClick={toggle}>
+              <SectionChevron expanded={expanded} />Общепроектные расходы
             </button>
           </td>
           {renderAmounts(totals, compareReady ? otherTotals : undefined)}

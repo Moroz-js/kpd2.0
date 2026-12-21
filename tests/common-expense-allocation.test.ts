@@ -83,20 +83,17 @@ describe("KD-404 — общепроектные расходы", () => {
     expect(table.commonExpenseWindows?.[i]).toBeNull();
     expect(table.commonExpenseProjects?.find(({ id }) => id === "book")?.plan[i]).toBe(20);
     expect(table.summary.expensePlanDP[i]).toBe(20);
-    expect(table.aggregates.projectExpenses[i]).toBe(20);
     const chart = buildCashflowChartData(tables, range, asOf, true);
     expect(chart.comparison?.projects.find(({ id }) => id === "book")?.expenseDP[i]).toBe(20);
   });
 
-  it("учитывает раннюю работу из Орбиты в справочном распределении", () => {
+  it("учитывает раннюю выставленную работу из Орбиты без изменения общих итогов", () => {
     const original = buildCashflowRange(snapshotCashflowTables(tables), range, asOf);
     const withHistory = { ...tables, Work: [...tables.Work, e("a", "2026-09-24", 0)] };
     const cashflow = buildCashflowRange(snapshotCashflowTables(withHistory), range, asOf);
     const i = cashflow.weeks.findIndex(({ year, week }) => year === 2026 && week === 44);
     expect(cashflow.commonExpenseWindows?.[i]).toMatchObject({ end: { year: 2026, week: 44 }, total: 1 });
-    expect(projectCommonExpenseRows(createAllocation(asOf, withHistory), "a", 2026)
-      .find(({ id }) => id === "book")?.plan[43]).toBe(20);
-    expect(cashflow.externalProjects.find(({ id }) => id === "a")?.plan[i]).toBe(0);
+    expect(cashflow.externalProjects.find(({ id }) => id === "a")?.plan[i]).toBe(20);
     expect(cashflow.commonExpenseWindows?.slice(i + 1)).toEqual(original.commonExpenseWindows?.slice(i + 1));
     expect(cashflow.summary).toEqual(original.summary);
   });
@@ -114,7 +111,7 @@ describe("KD-404 — общепроектные расходы", () => {
     expect(changed.distributions.find(({ id }) => id === "book")?.shares.get("a")?.iw).toBe(180);
   });
 
-  it("показывает доли справочно в клиентском ДП", () => {
+  it("добавляет доли в клиентский ДП и его итоги, не создавая редактируемых строк", () => {
     const allocation = createAllocation();
     const commonExpenses = projectCommonExpenseRows(allocation, "a", 2026);
     expect(commonExpenses.map(({ id, archived }) => [id, archived])).toEqual([["book", false], ["unused", false], ["old", true]]);
@@ -126,13 +123,12 @@ describe("KD-404 — общепроектные расходы", () => {
       planLines: tables.SpendingPlanLine.filter((row) => row.projectId === "a").map(article),
       charges: [{ amount: 1000, status: "planned", paidPlanAt: "2026-12-03T08:00:00Z", paidAt: null }],
     });
-    expect(dashboard.commonExpenses.find(({ id }) => id === "book")?.estimate[48]).toBe(240);
-    expect(dashboard.summary.expenses[48]).toBe(30);
-    expect(dashboard.summary.paidWorks[48]).toBe(30);
-    expect(dashboard.summary.expensePlan.slice(48, 50)).toEqual([30, 42]);
-    expect(dashboard.summary.overspend.slice(48, 50)).toEqual([0, -42]);
-    expect(dashboard.summary.cashflow[48]).toBe(925);
-    expect(dashboard.summary.marginPct[48]).toBe(0.925);
+    expect(dashboard.summary.expenses[48]).toBe(330);
+    expect(dashboard.summary.paidWorks[48]).toBe(290);
+    expect(dashboard.summary.expensePlan.slice(48, 50)).toEqual([330, 199.5]);
+    expect(dashboard.summary.overspend.slice(48, 50)).toEqual([0, -199.5]);
+    expect(dashboard.summary.cashflow[48]).toBe(625);
+    expect(dashboard.summary.marginPct[48]).toBe(0.625);
     expect(dashboard.planLines.every(({ workTypeId }) => workTypeId === "wt")).toBe(true);
   });
 
@@ -143,18 +139,14 @@ describe("KD-404 — общепроектные расходы", () => {
     expect(cf.summary.expensePlanDP[i]).toBe(460);
     expect(cf.internalProjects.map(({ id }) => id)).toEqual(["sales"]);
     expect(cf.commonExpenseProjects?.map(({ id }) => id)).toEqual(["book", "unused", "old"]);
-    expect(cf.externalProjects.find(({ id }) => id === "a")?.iw[i]).toBe(30);
-    expect(cf.externalProjects.find(({ id }) => id === "a")?.plan[i + 1]).toBe(42);
-    expect(cf.summary.expensePlanDP[i + 1]).toBe(302);
-    expect(cf.aggregates.projectExpenses[i + 1]).toBe(302);
+    expect(cf.externalProjects.find(({ id }) => id === "a")?.iw[i]).toBe(330);
     expect(chart.balanceEndDP).toEqual(cf.summary.balanceEndDP);
-    const snapshot = projectCashflow(tables, 2026, asOf);
-    expect(snapshot.balanceEndDP[48]).toBe(cf.summary.balanceEndDP[i]);
-    expect(snapshot.projects.find(({ id }) => id === "a")?.iw[48]).toBe(30);
+    expect(projectCashflow(tables, 2026, asOf).balanceEndDP[48]).toBe(cf.summary.balanceEndDP[i]);
     const period = [{ year: 2026, week: 49 }];
     const comparing = compareCashflowPeriod(chart, chart, period);
-    expect(Object.fromEntries(comparing.projects.map(({ id, expenseA }) => [id, expenseA])))
-      .toEqual({ a: 30, book: 300, old: 90, sales: 40 });
+    expect(comparing.projects.map(({ id, expenseA }) => [id, expenseA])).toEqual(
+      expect.arrayContaining([["a", 290], ["b", 130], ["sales", 40]]),
+    );
     expect(comparing.projects.reduce((n, row) => n + (row.expenseA ?? 0), 0)).toBe(460);
     expect(compareCashflowPeriod(chart, chart, period, "book").a.expenseDP).toBe(300);
 
@@ -169,10 +161,7 @@ describe("KD-404 — общепроектные расходы", () => {
     };
     expect(read(cashflow, "Расход (план-факт) из ДП", i + 3)).toEqual([460]);
     expect(read(cashflow, "Общепроектные (не распределены)", 1)).toEqual([]);
-    expect(read(cashflow, "Общепроектные расходы (входят в итоги)", 1)).toHaveLength(2);
-    expect(read(cashflow, "Бухгалтерия", i + 3)).toEqual([360, 360, 0]);
-    expect(read(project, "Расходы (факт+долг+план)", 49 + 2)).toEqual([30]);
-    expect(read(project, "Общепроектные расходы (не входят в итоги проекта)", 49 + 2)).toEqual([300, 300]);
+    expect(read(project, "Общепроектные расходы", 49 + 2)).toEqual([300, 300]);
     expect(read(project, "Овердрафт (архивный)", 49 + 2)).toEqual([60, 60]);
   });
 

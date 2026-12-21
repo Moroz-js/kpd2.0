@@ -152,6 +152,13 @@ export function buildProjectDashboard({
   }
 
   const expensePlan = weeks.map((week, index) => isPast(week) ? expenseTotals[index] : manualPlan[index]);
+  for (const row of commonExpenses) {
+    weeks.forEach((_, index) => {
+      expenseTotals[index] += row.estimate[index];
+      paidWorks[index] += row.paid[index];
+      expensePlan[index] += row.plan[index];
+    });
+  }
   const cashflow = buildProjectCashflow(weeks, openingBalance, (w) => incomePlanFact[w - 1], (w) => expensePlan[w - 1]);
   let cumulative = 0;
   const incomeCumulative = incomePlanFact.map((value) => cumulative += value);

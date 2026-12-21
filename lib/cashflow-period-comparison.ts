@@ -29,13 +29,14 @@ function summarize(data: CashflowComparisonData, period: CashflowWeek[], project
   const weekIndices = new Map(data.weeks.map((week, i) => [key(week), i]));
   const indices = period.map((week) => weekIndices.get(key(week)) ?? -1);
   const projects = new Map(data.comparison?.projects.map((row) => [row.id, row]));
-  const summary = projectId ? projects.get(projectId) : data.comparison?.summary;
+  const project = projectId ? projects.get(projectId) : undefined;
+  const summary = projectId ? project : data.comparison?.summary;
   const totals: PeriodTotals = { balanceStartDP: null, balanceEndDP: null, income: null, expenseDP: null };
   if (!summary || indices.length === 0 || indices.includes(-1)) return { totals, projects, indices };
   totals.balanceStartDP = amountAt(summary.balanceStartDP, indices[0]);
   totals.balanceEndDP = amountAt(summary.balanceEndDP, indices[indices.length - 1]);
   totals.income = sum(summary.income, indices);
-  totals.expenseDP = sum(summary.expenseDP, indices);
+  totals.expenseDP = sum(project?.standaloneExpenseDP ?? summary.expenseDP, indices);
   return { totals, projects, indices };
 }
 

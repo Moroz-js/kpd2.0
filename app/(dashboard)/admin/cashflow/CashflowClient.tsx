@@ -9,7 +9,6 @@ import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { isoWeekStart, toLocalDateString } from "@/lib/iso-weeks";
 import { cashflowCurrentWeek } from "@/lib/cashflow-weeks.mjs";
-import { COMPANY_COMMON_EXPENSE_LABEL } from "@/lib/common-expenses.mjs";
 import { cashflowMonthGroups, rangeToQuery, type CashflowRange } from "@/lib/cashflow-range";
 import { CashflowRangePicker } from "./CashflowRangePicker";
 import { CashflowOpeningBalance } from "./CashflowOpeningBalance";
@@ -516,10 +515,11 @@ function CashflowTable({ range, showOldWeeks, onToggleOldWeeks, currentISOWeek, 
   function rowTotal(arr: number[]) { return arr.reduce((a, b) => a + b, 0); }
 
   // ─── Modal: Расхождение план/факт в ДП ────────────────────────
-  const allProjectsForModal = [...externalProjects, ...internalProjects, ...commonExpenseProjects];
+  const allProjectsForModal = [...externalProjects, ...internalProjects];
 
   function getDiscrepancyProjectsForWeek(weekIdx: number) {
-    return allProjectsForModal
+    const projects = data?.commonExpenseWindows?.[weekIdx] ? allProjectsForModal : [...allProjectsForModal, ...commonExpenseProjects];
+    return projects
       .map(p => {
         const paid = (p.iwPaid ?? [])[weekIdx] ?? 0;
         const plan = p.plan[weekIdx] ?? 0;
@@ -906,6 +906,8 @@ function CashflowTable({ range, showOldWeeks, onToggleOldWeeks, currentISOWeek, 
                   ? [...internalProjects, ...commonExpenseProjects.filter((p) => p.charges.some(Boolean))]
                   : internalProjects;
                 const sources = blockKey === "charges" ? [] : commonExpenseProjects;
+                const unallocated = blockKey !== "charges" && sources.some((p) => p[blockKey].some((amount, idx) =>
+                  amount !== 0 && !data.commonExpenseWindows?.[idx]));
                 const renderProject = (p: ProjectRow, muted: boolean, source?: { archived: boolean }) => {
                   const arr = p[blockKey];
                   return (
@@ -963,7 +965,8 @@ function CashflowTable({ range, showOldWeeks, onToggleOldWeeks, currentISOWeek, 
                       <>
                         <tr className="border-y bg-neutral-50">
                           <td className={cn(stickyLbl, "whitespace-normal bg-neutral-50 text-neutral-600")}>
-                            {COMPANY_COMMON_EXPENSE_LABEL}
+                            {unallocated ? "Общепроектные расходы" :
+                              "Не входят в итоги: распределены по клиентским проектам"}
                           </td>
                           <td colSpan={visibleWeeks.length + 1} />
                         </tr>
