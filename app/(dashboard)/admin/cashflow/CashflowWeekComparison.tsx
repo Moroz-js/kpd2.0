@@ -35,9 +35,7 @@ function dateHeading({ id, businessDate, cutoffAt }: ChartSeries["source"]) {
 function projectValues(series: ChartSeries, week: WeekHeader, projectId?: string) {
   const index = series.data.weeks.findIndex((item) => item.year === week.year && item.week === week.week);
   const projects = new Map(series.data.comparison?.projects.map((project) => [project.id, project]));
-  const project = projectId === undefined ? undefined : projects.get(projectId);
-  const summary = projectId === undefined ? series.data.comparison?.summary
-    : project?.standaloneExpenseDP ? { ...project, expenseDP: project.standaloneExpenseDP } : project;
+  const summary = projectId === undefined ? series.data.comparison?.summary : projects.get(projectId);
   return { index, projects, summary };
 }
 
