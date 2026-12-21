@@ -29,7 +29,7 @@ export function CommonExpenseBreakdown({ detail, onClose }: { detail: CommonExpe
         <DialogHeader className={archived ? "pr-8 text-neutral-600" : "pr-8"}>
           <DialogTitle className="break-words">{name} · {weekLabel(detail)}</DialogTitle>
           <p className="text-xs text-neutral-600">
-            {formatMoneyWhole(amount)} ₽{window && ` · Доли за недели ${weekLabel(window.start)}–${weekLabel(window.end)}`}
+            {formatMoneyWhole(amount)} ₽{window && ` · Справочные доли за недели ${weekLabel(window.start)}–${weekLabel(window.end)}`}
           </p>
           {fallback && <p className={warningClass}>В своём окне нет человеко-проектов. Взято распределение недели {weekLabel(window.end)}.</p>}
           {archived && <p className="text-xs text-neutral-600">Архивный проект: расходов по нему быть не должно.</p>}

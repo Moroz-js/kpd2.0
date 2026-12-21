@@ -210,6 +210,7 @@ function formatCashflowYear(tables: CashflowTables, year: number, ledger: Cashfl
 
   const externalProjects = projects.filter((project) => project.type === "client");
   const internalProjects = projects.filter((project) => project.type !== "client");
+  const projectExpenseRows = [...externalProjects, ...commonExpenseProjects];
   const taxesId = tables.activeProjects.find((project) => project.name === "Налоги")?.id;
   const motivationId = tables.activeProjects.find((project) => project.name === "Мотивация")?.id;
   const zero = () => new Array(weeksInYear).fill(0);
@@ -219,7 +220,7 @@ function formatCashflowYear(tables: CashflowTables, year: number, ledger: Cashfl
   const motivation = zero();
 
   for (let index = 0; index < weeksInYear; index += 1) {
-    for (const project of externalProjects) projectExpenses[index] += project.plan[index];
+    for (const project of projectExpenseRows) projectExpenses[index] += project.plan[index];
     for (const project of internalProjects) {
       if (project.id === taxesId) taxes[index] += project.plan[index];
       else if (project.id === motivationId) motivation[index] += project.plan[index];
