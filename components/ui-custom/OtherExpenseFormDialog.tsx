@@ -246,15 +246,13 @@ function OtherExpenseEditor({
               ) : <Input id={`${id}-payment-status`} value={paymentLabel} disabled className="h-9" />}
             </div>
           )}
-          {initial && (
-            <div className="space-y-1.5 min-w-0">
-              <Label htmlFor={`${id}-bank`}>Источник перевода</Label>
-              <SearchableSelect
-                id={`${id}-bank`} value={draft.bankAccountId} disabled={!source} onValueChange={(bankAccountId) => change({ bankAccountId })}
-                options={[{ value: "", label: "—" }, ...referenceOptions(source ? bankAccounts : [], draft.bankAccountId, initial.bankAccount)]}
-              />
-            </div>
-          )}
+          <div className="space-y-1.5 min-w-0">
+            <Label htmlFor={`${id}-bank`}>Источник перевода</Label>
+            <SearchableSelect
+              id={`${id}-bank`} value={draft.bankAccountId} disabled={!source} onValueChange={(bankAccountId) => change({ bankAccountId })}
+              options={[{ value: "", label: "—" }, ...referenceOptions(source ? bankAccounts : [], draft.bankAccountId, initial?.bankAccount)]}
+            />
+          </div>
           <div className="space-y-1.5 min-w-0">
             <Label htmlFor={`${id}-comment`}>Комментарий</Label>
             <Input id={`${id}-comment`} value={draft.comment} disabled={view} onChange={(e) => change({ comment: e.target.value })} />

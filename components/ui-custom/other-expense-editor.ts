@@ -123,7 +123,7 @@ export function sourceBody(draft: ExpenseDraft, initial: OtherExpenseEditValues 
   put("preferredPayMethod", draft.preferredPayMethod || null);
   put("comment", draft.comment || null);
   if (!responsibleLocked(initial)) put("responsibleExecutorId", draft.responsibleExecutorId);
-  if (initial) put("bankAccountId", draft.bankAccountId || null);
+  if (initial || draft.bankAccountId) put("bankAccountId", draft.bankAccountId || null);
   // Do not round an existing timestamp to the displayed calendar day on unrelated edits.
   if (plannedDateEditable(initial) && (!initial || draft.plannedPayAt !== (initial.plannedPayAt?.slice(0, 10) ?? ""))) {
     put("plannedPayAt", draft.plannedPayAt || null);

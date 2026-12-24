@@ -40,6 +40,15 @@ const disabled = /\bdisabled=""|aria-disabled="true"/;
 const sourceOnly = ["year", "month", "project", "executor", "work-type", "description", "method", "amount", "payment", "date", "payment-status", "bank"];
 
 describe("OtherExpenseFormDialog", () => {
+  it("allows a transfer source on a new expense without requiring a payout", () => {
+    const html = render({ initial: undefined, isAdmin: false, bankAccounts: [{ id: "b", name: "Основной" }] });
+    expect(html).toContain("Источник перевода");
+    expect(control(html, "bank")).not.toMatch(disabled);
+    const draft = { ...expenseDraft(row), bankAccountId: "b" };
+    expect(sourceBody(draft, undefined, false, false)).toMatchObject({ bankAccountId: "b" });
+    expect(sourceBody({ ...draft, bankAccountId: "" }, row, true, false)).toEqual({ bankAccountId: null });
+  });
+
   it("shows all saved labels, links and controls in view without save or live history", () => {
     const html = render({ mode: "view", initial: paid });
     for (const field of [...sourceOnly, "responsible", "comment", "status"]) expect(control(html, field)).toMatch(disabled);
