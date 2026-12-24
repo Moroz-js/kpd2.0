@@ -36,7 +36,7 @@ export function CompaniesClient({ rows }: { rows: Row[] }) {
     .filter((r) => clientPresence === "all" || (r.clients.length > 0) === (clientPresence === "yes"))
     .sort((a, b) => a.name.localeCompare(b.name, "ru"));
 
-  async function save(id: string | null, input: { name: string } | { status: string }) {
+  async function save(id: string | null, input: { name: string; slug: string } | { status: string }) {
     try {
       const res = await fetch(id ? `/api/companies/${id}` : "/api/companies", {
         method: id ? "PATCH" : "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(input),
@@ -120,7 +120,7 @@ export function CompaniesClient({ rows }: { rows: Row[] }) {
         </TableBody>
       </Table>
       {editing && <CompanyDialog key={editing === "new" ? "new" : editing.id} row={editing === "new" ? null : editing}
-        onClose={() => setEditing(null)} onSave={async (name) => { if (await save(editing === "new" ? null : editing.id, { name })) setEditing(null); }} />}
+        onClose={() => setEditing(null)} onSave={async (name, slug) => { if (await save(editing === "new" ? null : editing.id, { name, slug })) setEditing(null); }} />}
       <ConfirmDialog open={!!archive} onOpenChange={(open) => !open && setArchive(null)} title="Архивировать компанию?"
         description={`Гости компании «${archive?.name ?? ""}» потеряют доступ к кабинету.`} confirmLabel="Архивировать" destructive
         onConfirm={async () => { if (archive) await save(archive.id, { status: "archived" }); }} />
@@ -128,8 +128,11 @@ export function CompaniesClient({ rows }: { rows: Row[] }) {
   );
 }
 
-function CompanyDialog({ row, onClose, onSave }: { row: Row | null; onClose: () => void; onSave: (name: string) => Promise<void> }) {
+function CompanyDialog({ row, onClose, onSave }: { row: Row | null; onClose: () => void; onSave: (name: string, slug: string) => Promise<void> }) {
   const [name, setName] = useState(row?.name ?? "");
+  const [slug, setSlug] = useState(row?.slug ?? "");
+  const origin = window.location.hostname.endsWith(".vercel.app") ? window.location.origin : "https://kpd.kpd.moscow";
+  const url = origin + "/" + slug;
   const [pending, setPending] = useState(false);
   return (
     <Dialog open onOpenChange={(open) => !open && !pending && onClose()}>
@@ -139,10 +142,22 @@ function CompanyDialog({ row, onClose, onSave }: { row: Row | null; onClose: () 
           event.preventDefault();
           if (!name.trim() || pending) return;
           setPending(true);
-          try { await onSave(name.trim()); } finally { setPending(false); }
+          try { await onSave(name.trim(), slug); } finally { setPending(false); }
         }}>
           <div className="space-y-2"><Label htmlFor="company-name">Название</Label>
             <Input id="company-name" value={name} onChange={(event) => setName(event.target.value)} maxLength={200} required autoFocus />
+          </div>
+          <div className="space-y-2">
+            <Label htmlFor="company-slug">Имя в адресе кабинета</Label>
+            <Input id="company-slug" value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase())}
+              maxLength={200} pattern="[a-z0-9\-]+" title="Латинские буквы, цифры и дефис" placeholder="nornickel" required />
+            <div className="flex items-center gap-2">
+              <span className="min-w-0 flex-1 break-all text-xs text-neutral-500">{url.slice(8)}</span>
+              <Button type="button" size="sm" variant="outline" disabled={!slug} onClick={async () => {
+                try { await navigator.clipboard.writeText(url); toast.success("Ссылка скопирована"); }
+                catch { toast.error("Не удалось скопировать ссылку"); }
+              }}>Скопировать ссылку</Button>
+            </div>
           </div>
           <DialogFooter>
             <Button type="button" variant="ghost" disabled={pending} onClick={onClose}>Отмена</Button>

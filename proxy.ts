@@ -1,3 +1,4 @@
+import { validCompanySlug } from "@/lib/company-slug.mjs";
 import { auth } from "@/lib/auth";
 import { NextResponse } from "next/server";
 import { COMPANY_GUEST_ROLE } from "@/lib/company-cabinet-constants.mjs";
@@ -27,7 +28,11 @@ export default auth((req) => {
   const canUseExecutorSection = isPermanentExec || isPm;
   const hasProfile = !!executorId;
 
+  // Public cabinet entry. The page resolves the company from a verified guest session.
+  if (validCompanySlug(pathname.slice(1).toLowerCase())) return NextResponse.next();
+
   if (role === COMPANY_GUEST_ROLE) {
+    if (req.method === "GET" && /^\/api\/documents\/[a-z0-9]+\/file$/.test(pathname)) return NextResponse.next();
     if (pathname === "/login" || pathname === "/cabinet" || pathname.startsWith("/api/auth/")) {
       return NextResponse.next();
     }

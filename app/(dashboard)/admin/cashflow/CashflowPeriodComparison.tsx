@@ -10,7 +10,7 @@ import { cashflowChargeWeekKey, compareCashflowWeeks, type CashflowWeek } from "
 import { cashflowDifference, cashflowPeriodWeeks, compareCashflowPeriod } from "@/lib/cashflow-period-comparison";
 import { moscowDateKey } from "@/lib/iso-weeks";
 import { cn } from "@/lib/utils";
-import { CashflowComparisonCells, type ChartSeries } from "./CashflowWeekComparison";
+import { ComparisonProjectRow, CashflowComparisonCells, type ChartSeries } from "./CashflowWeekComparison";
 
 const METRICS = [
   { key: "balanceStartDP", label: "Баланс на начало" },
@@ -147,14 +147,7 @@ export function CashflowPeriodComparison({ weeks, current, seriesA, seriesB, pro
             </thead>
             {expanded && (
               <tbody>
-                {projects.map(({ id, name, expenseA, expenseB, difference }) => (
-                  <tr key={id} className="border-b">
-                    <th scope="row" className="py-2 pl-7 pr-2 text-left font-normal">
-                      <Link href={{ pathname: `/admin/projects/${id}`, query }} prefetch={false} onNavigate={onClose} className={linkClass}>{name}</Link>
-                    </th>
-                    <CashflowComparisonCells a={expenseA} b={expenseB} difference={difference} expense />
-                  </tr>
-                ))}
+                {projects.map((project) => <ComparisonProjectRow key={project.id} project={project} query={query} onClose={onClose} />)}
                 {projects.length === 0 && (
                   <tr><td colSpan={4} className="px-2 py-3 text-center text-muted-foreground">Нет расходов за выбранный период</td></tr>
                 )}

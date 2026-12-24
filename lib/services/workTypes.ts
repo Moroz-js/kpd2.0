@@ -20,6 +20,7 @@ export type WorkTypeListRow = {
   estimateSources: string[];
   issuedWorkCount: number;
   isUnused: boolean;
+  showInCabinet: boolean;
   createdAt: Date;
 };
 
@@ -78,12 +79,14 @@ export async function listWorkTypes(): Promise<WorkTypeListRow[]> {
       estimateSources: Array.from(sources).sort(),
       issuedWorkCount: rows.length,
       isUnused,
+      showInCabinet: wt.showInCabinet,
       createdAt: new Date(),
     };
   });
 }
 
 export type CreateWorkTypeInput = {
+  showInCabinet?: boolean;
   name: string;
   segment: string;
 };
@@ -93,6 +96,7 @@ export async function createWorkType(input: CreateWorkTypeInput, userId: string)
     data: {
       name: input.name.trim(),
       segment: input.segment.trim(),
+      showInCabinet: input.showInCabinet,
       status: "active",
     },
   });
@@ -109,6 +113,7 @@ export async function createWorkType(input: CreateWorkTypeInput, userId: string)
 }
 
 export type UpdateWorkTypeInput = {
+  showInCabinet?: boolean;
   name?: string;
   segment?: string;
 };
@@ -120,6 +125,7 @@ export async function updateWorkType(id: string, patch: UpdateWorkTypeInput, use
   const updated = await prisma.workType.update({
     where: { id },
     data: {
+      showInCabinet: patch.showInCabinet,
       ...(patch.name !== undefined && { name: patch.name.trim() }),
       ...(patch.segment !== undefined && { segment: patch.segment.trim() }),
     },

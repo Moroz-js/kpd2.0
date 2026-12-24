@@ -26,6 +26,7 @@ export type OrderListRow = {
   clientId: string | null;
   clientName: string | null;
   company: string | null;
+  documentCount: number;
   hasUnpaidCharges: boolean;
   createdAt: Date;
 };
@@ -35,6 +36,7 @@ export async function listOrders(): Promise<OrderListRow[]> {
     orderBy: { orderNumber: "desc" },
     include: {
       project: { include: { client: { select: { id: true, name: true, company: true } } } },
+      _count: { select: { attachments: { where: { ready: true } } } },
       charges: { select: { status: true } },
     },
   });
@@ -50,6 +52,7 @@ export async function listOrders(): Promise<OrderListRow[]> {
     clientId: o.project.client?.id ?? null,
     clientName: o.project.client?.name ?? null,
     company: o.project.client?.company ?? null,
+    documentCount: o._count.attachments,
     hasUnpaidCharges: o.charges.some((c) => c.status !== "paid"),
     createdAt: o.createdAt,
   }));

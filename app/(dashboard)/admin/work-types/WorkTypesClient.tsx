@@ -38,6 +38,7 @@ type Row = {
   estimateSources: string[];
   issuedWorkCount: number;
   isUnused: boolean;
+  showInCabinet: boolean;
 };
 
 const fetcher = (url: string) => fetch(url).then((r) => r.json() as Promise<Row[]>);
@@ -57,6 +58,7 @@ export function WorkTypesClient() {
   const [projectTypeFilter, setProjectTypeFilter] = React.useState<string[]>([]);
   const [sourceFilter, setSourceFilter] = React.useState<string[]>([]);
   const [statusFilter, setStatusFilter] = React.useState<string[]>(["active"]);
+  const [visibility, setVisibility] = React.useState<string[]>([]);
   const [usageFilter, setUsageFilter] = React.useState<string[]>([]);
   const [sort, setSort] = React.useState<{ field: SortField; dir: SortDir }>({
     field: "name",
@@ -64,19 +66,21 @@ export function WorkTypesClient() {
   });
   const hasActiveFilters =
     segmentFilter.length > 0 || projectTypeFilter.length > 0 ||
-    sourceFilter.length > 0 || statusFilter.length > 0 || usageFilter.length > 0;
+    sourceFilter.length > 0 || statusFilter.length > 0 || usageFilter.length > 0 || visibility.length > 0;
   const resetFilters = () => {
     setSegmentFilter([]);
     setProjectTypeFilter([]);
     setSourceFilter([]);
     setStatusFilter([]);
     setUsageFilter([]);
+    setVisibility([]);
   };
   const urlFilters = useUrlSyncedFilters([
     { stateKey: "segmentFilter", param: "segment", kind: "array", value: segmentFilter, defaultValue: [], setValue: setSegmentFilter },
     { stateKey: "projectTypeFilter", param: "projectType", kind: "array", value: projectTypeFilter, defaultValue: [], setValue: setProjectTypeFilter },
     { stateKey: "sourceFilter", param: "source", kind: "array", value: sourceFilter, defaultValue: [], setValue: setSourceFilter },
     { stateKey: "statusFilter", param: "status", kind: "array", value: statusFilter, defaultValue: [], setValue: setStatusFilter },
+    { stateKey: "visibility", param: "cabinet", kind: "array", value: visibility, defaultValue: [], setValue: setVisibility },
     { stateKey: "usageFilter", param: "usage", kind: "array", value: usageFilter, defaultValue: [], setValue: setUsageFilter },
   ]);
 
@@ -92,6 +96,7 @@ export function WorkTypesClient() {
       projectTypeFilter,
       sourceFilter,
       statusFilter,
+      visibility,
       usageFilter,
       sort,
     },
@@ -107,6 +112,7 @@ export function WorkTypesClient() {
       projectTypeFilter,
       sourceFilter,
       statusFilter,
+      visibility,
       usageFilter,
       sort,
     },
@@ -145,6 +151,7 @@ export function WorkTypesClient() {
     if (sourceFilter.length) {
       list = list.filter((r) => r.estimateSources.some((s) => sourceFilter.includes(s)));
     }
+    if (visibility.length) list = list.filter((r) => visibility.includes(String(r.showInCabinet)));
     if (usageFilter.length) {
       list = list.filter((r) => usageFilter.includes(r.isUnused ? "unused" : "used"));
     }
@@ -159,7 +166,7 @@ export function WorkTypesClient() {
       return sort.dir === "asc" ? cmp : -cmp;
     });
     return list;
-  }, [data, segmentFilter, statusFilter, projectTypeFilter, sourceFilter, usageFilter, sort]);
+  }, [data, segmentFilter, statusFilter, projectTypeFilter, sourceFilter, usageFilter, visibility, sort]);
 
   const compatibleValues = useCompatibleFilterOptions(data, [
     {
@@ -189,6 +196,13 @@ export function WorkTypesClient() {
       setValue: setStatusFilter,
       matches: (row, value) => !value.length || value.includes(row.status),
       values: (row) => [row.status],
+    },
+    {
+      key: "cabinet",
+      value: visibility,
+      setValue: setVisibility,
+      matches: (row, value) => !value.length || value.includes(String(row.showInCabinet)),
+      values: (row) => [String(row.showInCabinet)],
     },
     {
       key: "usage",
@@ -268,6 +282,10 @@ export function WorkTypesClient() {
           value={usageFilter}
           onChange={setUsageFilter}
         />
+        <MultiSelectFilter label="Отображается у клиента" options={[
+          { value: "true", label: "Да" }, { value: "false", label: "Нет" },
+        ]} value={visibility} onChange={setVisibility}
+        />
       </div>
 
       <Table className={compactTable} containerRef={scrollRef} containerClassName="rounded-md border bg-white flex-1 min-h-0 overflow-auto">
@@ -282,19 +300,20 @@ export function WorkTypesClient() {
               <SortableHead field="status" sortBy={sort.field} sortDir={sort.dir} onSort={handleSort} className={cn(compactHead, "w-28")}>
                 Статус
               </SortableHead>
+              <TableHead className={compactHead}>Отображается у клиента</TableHead>
               <TableHead className={stickyActionsHead} />
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading ? (
               <TableRow>
-                <TableCell colSpan={4} className="text-center text-neutral-500 py-8">
+                <TableCell colSpan={5} className="text-center text-neutral-500 py-8">
                   Загрузка...
                 </TableCell>
               </TableRow>
             ) : rows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={4} className="text-center text-neutral-500 py-8">
+                <TableCell colSpan={5} className="text-center text-neutral-500 py-8">
                   Нет видов работ
                 </TableCell>
               </TableRow>
@@ -309,6 +328,7 @@ export function WorkTypesClient() {
                   <TableCell className={compactCell}>
                     <StatusBadge dict={ENTITY_STATUSES} value={r.status} />
                   </TableCell>
+                  <TableCell className={compactCell}>{r.showInCabinet ? "Да" : "Нет"}</TableCell>
                   <TableCell className={stickyActionsCell}>
                     <div className={stickyActionsInner}>
                       <Button size="sm" variant="ghost" onClick={() => setEditing(r)} title="Редактировать">
@@ -332,7 +352,7 @@ export function WorkTypesClient() {
         </Table>
 
       {editing && (
-        <WorkTypeEditDialog
+        <WorkTypeEditDialog key={editing === "new" ? "new" : editing.id}
           row={editing === "new" ? null : editing}
           existingSegments={existingSegments}
           segmentUsage={segmentUsage}
@@ -384,6 +404,7 @@ function WorkTypeEditDialog({
 }) {
   const [name, setName] = React.useState(row?.name ?? "");
   const [segment, setSegment] = React.useState(row?.segment ?? "");
+  const [showInCabinet, setShowInCabinet] = React.useState(row?.showInCabinet ?? false);
   const [extraSegments, setExtraSegments] = React.useState<string[]>([]);
   const [hiddenSegments, setHiddenSegments] = React.useState<Set<string>>(() => new Set());
   const [submitting, setSubmitting] = React.useState(false);
@@ -394,14 +415,7 @@ function WorkTypeEditDialog({
     return Array.from(set)
       .filter((s) => !hiddenSegments.has(s))
       .sort((a, b) => a.localeCompare(b, "ru"));
-  }, [existingSegments, extraSegments, hiddenSegments, row?.segment]);
-
-  React.useEffect(() => {
-    setName(row?.name ?? "");
-    setSegment(row?.segment ?? "");
-    setExtraSegments([]);
-    setHiddenSegments(new Set());
-  }, [row]);
+  }, [existingSegments, extraSegments, hiddenSegments, row]);
 
   function handleAddSegment(name: string) {
     setExtraSegments((prev) => (prev.includes(name) ? prev : [...prev, name]));
@@ -428,7 +442,7 @@ function WorkTypeEditDialog({
     const res = await fetch(isNew ? "/api/work-types" : `/api/work-types/${row.id}`, {
       method: isNew ? "POST" : "PATCH",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: name.trim(), segment: segment.trim() }),
+      body: JSON.stringify({ name: name.trim(), segment: segment.trim(), showInCabinet }),
     });
     setSubmitting(false);
     if (!res.ok) {
@@ -470,6 +484,10 @@ function WorkTypeEditDialog({
               placeholder="Выберите или введите сегмент..."
             />
           </div>
+          <Label className="flex items-center gap-2">
+            <input type="checkbox" checked={showInCabinet} onChange={(e) => setShowInCabinet(e.target.checked)} />
+            Отображается у клиента
+          </Label>
           {row && (row.projectTypes.length > 0 || row.estimateSources.length > 0) && (
             <div className="rounded-md bg-neutral-50 border border-neutral-200 px-3 py-2 text-xs space-y-1">
               {row.projectTypes.length > 0 && (

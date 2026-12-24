@@ -4,6 +4,7 @@ import { getSessionUser } from "@/lib/auth";
 import { isAdmin } from "@/lib/permissions";
 import { updateWorkType } from "@/lib/services/workTypes";
 const patchSchema = z.object({
+  showInCabinet: z.boolean().optional(),
   name: z.string().min(1).optional(),
   segment: z.string().min(1, "Введите сегмент").max(120).optional(),
 });

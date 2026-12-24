@@ -103,6 +103,7 @@ model Executor {
 // ─────────────────── КОМПАНИИ И КАБИНЕТ ───────────────────
 
 model Company {
+  slug      String?  @unique // nullable during rollout and for legacy imports
   id        String   @id @default(cuid())
   name      String   @unique
   status    String   @default("active")
@@ -317,6 +318,7 @@ model Bank {
 // ─────────────────── ВИДЫ РАБОТ ───────────────────
 
 model WorkType {
+  showInCabinet Boolean @default(false)
   id      String @id @default(cuid())
   name    String @unique
   segment String // Транзитные платежи | Видео | Аналитика | Продвижение | Экспертиза | Сервисы | Менеджмент | Визуал | Текст | IT
@@ -490,6 +492,7 @@ model NumberCounter {
 // ─────────────────── ЗАКАЗЫ ───────────────────
 
 model Order {
+  attachments BusinessDocument[]
   id             String   @id @default(cuid())
   orderNumber    String   @unique // З001, З002, ... (см. TDNB-19)
   description    String?
@@ -508,6 +511,7 @@ model Order {
 // ─────────────────── НАЧИСЛЕНИЯ ───────────────────
 
 model Charge {
+  attachments BusinessDocument[]
   id             String       @id @default(cuid())
   chargeNumber   String       @unique // Н001, Н002, ... (см. TDNB-20)
   bankAccountId  String?
@@ -985,4 +989,39 @@ model ProjectVerificationResult {
   @@index([verificationId])
   @@index([projectId])
   @@map("project_verification_results")
+}
+
+
+// Exactly one owner per document. Draft uploads are never listed or served.
+model BusinessDocument {
+  id        String   @id @default(cuid())
+  orderId   String?
+  order     Order?   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  chargeId  String?
+  charge    Charge?  @relation(fields: [chargeId], references: [id], onDelete: Cascade)
+  kind      String
+  title     String
+  visible   Boolean  @default(true)
+  url       String?
+  filename  String?
+  size      Int      @default(0)
+  ready     Boolean  @default(false)
+  authorId  String
+  createdAt DateTime @default(now())
+  chunks    DocumentChunk[]
+
+  @@index([orderId, ready])
+  @@index([chargeId, ready])
+  @@index([ready, createdAt])
+  @@map("business_documents")
+}
+
+model DocumentChunk {
+  documentId String
+  document   BusinessDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  position   Int
+  data       Bytes
+
+  @@id([documentId, position])
+  @@map("document_chunks")
 }

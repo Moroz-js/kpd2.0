@@ -40,6 +40,7 @@ export type UpdateChargeInput = Partial<CreateChargeInput>;
 export async function listCharges() {
   return prisma.charge.findMany({
     include: {
+      _count: { select: { attachments: { where: { ready: true } } } },
       bankAccount: { select: { id: true, name: true, currency: true } },
       order: {
         select: {
@@ -187,6 +188,7 @@ export async function updateCharge(id: string, patch: UpdateChargeInput, userId:
       status,
     },
     include: {
+      _count: { select: { attachments: { where: { ready: true } } } },
       bankAccount: { select: { id: true, name: true, currency: true } },
       order: {
         select: {

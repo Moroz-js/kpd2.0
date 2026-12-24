@@ -89,3 +89,28 @@ describe("KD-405 — период кэшфлоу", () => {
     expect(cashflowCurrentWeek(new Date("2026-12-31T21:00:00Z"))).toEqual({ year: 2026, week: 53 });
   });
 });
+
+describe("KD-409 — расшифровка расходов по видам работ", () => {
+  it("сравнивает факт и план по датам снимков, включая смену года и отсутствующие виды", () => {
+    const input = {
+      ...tables,
+      WorkType: [{ id: "video", name: "Видео" }, { id: "text", name: "Текст" }, { id: "unknown", name: "Пока не известен" }],
+      Work: [{ ...tables.Work[0], workTypeId: "video", paidAt: dates[1], amount: 30 }],
+      OtherExpense: [{ ...tables.Work[0], workTypeId: "text", amount: 15 }],
+      SpendingPlanLine: [
+        { ...tables.SpendingPlanLine[0], workTypeId: "unknown" },
+        { ...tables.SpendingPlanLine[0], workTypeId: "video", year: 2027, week: 1, amount: 40 },
+      ],
+    };
+    const [a, b] = [asOfA, asOfB].map((asOf) => buildCashflowChartData(input, range, asOf, true));
+    const result = compareCashflowPeriod(a, b, period).projects[0];
+    expect(result.workTypes.map((t) => [t.name, t.expenseA, t.expenseB, t.difference])).toEqual([
+      ["Видео", 40, 70, 30], ["Текст", 15, 15, 0], ["Пока не известен", 50, 0, -50],
+    ]);
+    for (const key of ["expenseA", "expenseB"] as const) {
+      expect(result.workTypes.reduce((sum, row) => sum + row[key]!, 0)).toBe(result[key]);
+    }
+    expect(compareCashflowPeriod(a, b, [period[1]]).projects[0].workTypes.map((x) => x.name))
+      .toEqual(["Видео", "Пока не известен"]);
+  });
+});

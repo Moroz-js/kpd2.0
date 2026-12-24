@@ -3,13 +3,18 @@
 import { CartesianGrid, Label, LabelList, Line, LineChart, ReferenceLine, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { CollapsibleSection } from "@/components/ui-custom/CollapsibleSection";
 import { buildCabinetTrend, CABINET_MONTHS, type CabinetMonth } from "@/lib/company-cabinet";
-import { formatMoneyWhole, formatMoneyRub, monthLabel } from "@/lib/format";
+import { cabinetMoney } from "./ui";
+import { formatMoneyWhole, monthLabel } from "@/lib/format";
 
-export function CabinetTrend({ name, months, actualMonths, clientPlan }: {
-  name: string; months: CabinetMonth[]; actualMonths: number; clientPlan: number | null;
+export function CabinetTrend({ staff, filtered, pastMonths, name, months, actualMonths, clientPlan }: {
+  staff: boolean; filtered: boolean; pastMonths: number; name: string; months: CabinetMonth[]; actualMonths: number; clientPlan: number | null;
 }) {
   const { points, intersection, finalAmount } = buildCabinetTrend(months, actualMonths, clientPlan);
-  const data = points.map((point) => ({ ...point, finalLabel: point.month === 12 && point.projection !== null ? formatMoneyRub(finalAmount) : null }));
+  const { rub } = cabinetMoney(staff);
+  const data = points.map((point) => ({ ...point,
+    paid: point.month <= pastMonths ? point.paid : null,
+    projection: point.month >= pastMonths ? point.paid ?? point.projection : null,
+    finalLabel: point.month === 12 && point.projection !== null ? rub(finalAmount) : null }));
   const values = [clientPlan ?? 0, ...points.flatMap((point) => [point.paid ?? 0, point.projection ?? 0])];
   const low = Math.min(0, ...values);
   const high = Math.max(0, ...values);
@@ -23,16 +28,16 @@ export function CabinetTrend({ name, months, actualMonths, clientPlan }: {
           <Tooltip content={({ active, payload }) => {
             const value = payload?.[0]?.value;
             return !active || typeof value !== "number" ? null : (
-              <div className="rounded-md border bg-white px-2 py-1 text-xs shadow-sm">{formatMoneyRub(value)}</div>
+              <div className="rounded-md border bg-white px-2 py-1 text-xs shadow-sm">{rub(value)}</div>
             );
           }} />
-          {clientPlan !== null && <ReferenceLine y={clientPlan} stroke="#171717" strokeWidth={1.5} strokeDasharray="5 4">
-            <Label value={`План ${name} · ${formatMoneyRub(clientPlan)}`} position="insideTopRight" offset={6} fontSize={11} />
+          {clientPlan !== null && <ReferenceLine y={clientPlan} stroke={filtered ? "#a3a3a3" : "#171717"} strokeWidth={1.5} strokeDasharray="5 4">
+            <Label value={`План ${name} · ${rub(clientPlan)}`} position="insideTopRight" offset={6} fontSize={11} />
           </ReferenceLine>}
           {clientPlan !== null && intersection !== null && <ReferenceLine segment={[{ x: intersection, y: low }, { x: intersection, y: clientPlan }]}
             stroke="#737373" strokeDasharray="4 4" />}
           <Line dataKey="paid" type="linear" stroke="#2563eb" strokeWidth={2} dot={{ r: 2 }} isAnimationActive={false} />
-          <Line dataKey="projection" type="linear" stroke="#9ca3af" strokeWidth={2} strokeDasharray="5 4" dot={false} isAnimationActive={false}>
+          <Line dataKey="projection" type="linear" stroke="#9ca3af" strokeWidth={2} dot={false} isAnimationActive={false}>
             <LabelList dataKey="finalLabel" position="top" offset={9} className="fill-neutral-600 text-[11px]" />
           </Line>
         </LineChart>

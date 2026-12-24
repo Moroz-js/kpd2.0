@@ -1,7 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/ui-custom/StatusBadge";
-import { formatDate, formatDateShort, monthFullLabel } from "@/lib/format";
+import { formatMoney, formatMoneyWhole, formatDate, formatDateShort, monthFullLabel } from "@/lib/format";
 import { CHARGE_STATUSES } from "@/lib/statuses";
 import { cn } from "@/lib/utils";
 import type { CabinetInvoice } from "@/lib/services/company-cabinet";
@@ -49,7 +49,7 @@ export function WorkTypes({ types, missing = false }: { types: string[]; missing
 
 export function InvoiceDetails({ invoice }: { invoice: CabinetInvoice }) {
   const details = [
-    ["Назначение платежа", invoice.edit?.paymentPurpose],
+    ["Комментарий", invoice.paymentPurpose],
     ["Номер счёта", invoice.invoiceNumber],
     ["Заказ", invoice.edit?.orderNumber],
     ["Дата фактической оплаты", invoice.paidAt && formatDate(invoice.paidAt)],
@@ -58,4 +58,12 @@ export function InvoiceDetails({ invoice }: { invoice: CabinetInvoice }) {
   return <dl className="space-y-0.5 whitespace-normal break-words text-[11px] leading-snug">
     {details.map(([label, value]) => <div key={label}><dt className="inline text-neutral-500">{label}: </dt><dd className="inline">{value}</dd></div>)}
   </dl>;
+}
+
+export function cabinetMoney(staff: boolean) {
+  const money = staff ? formatMoney : formatMoneyWhole;
+  return {
+    money,
+    rub: (n: number | null) => n === null ? "—" : money(n) + " руб.",
+  };
 }

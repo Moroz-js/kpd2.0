@@ -83,6 +83,7 @@ export const MODEL_DELEGATES: Record<SnapshotModel, string> = {
 
 export const SECTION_MODELS: Record<string, SnapshotModel[]> = {
   cashflow: [
+    "WorkType",
     "Project",
     "Client",
     "Executor",

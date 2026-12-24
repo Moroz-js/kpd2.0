@@ -1,12 +1,10 @@
+import { companyInput } from "@/lib/company-input";
 import { z } from "zod";
 import { getSessionUser } from "@/lib/auth";
 import { forbidden, isAdmin, unauthorized } from "@/lib/permissions";
 import { companyErrorResponse, updateCompany } from "@/lib/services/companies";
 
-const schema = z.object({
-  name: z.string().trim().min(1).max(200).optional(),
-  status: z.enum(["active", "archived"]).optional(),
-}).refine((value) => value.name !== undefined || value.status !== undefined);
+const schema = companyInput.or(z.object({ status: z.enum(["active", "archived"]) }).strict());
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const user = await getSessionUser();

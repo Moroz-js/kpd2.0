@@ -33,6 +33,23 @@ export function buildCashflowChartData(
     expenseDP: concat((ledger) => select(ledger).expenseDP),
   });
 
+  const typeNames = new Map((tables.WorkType ?? []).map((row) => [String(row.id), String(row.name)]));
+  function projectTypes(projectIndex: number) {
+    const rows = new Map<string, number[]>();
+    const count = parts.reduce((n, part) => n + part.indices.length, 0);
+    let offset = 0;
+    for (const { ledger, indices } of parts) {
+      for (const type of ledger.comparisonProjects[projectIndex].workTypes ?? []) {
+        const amounts = rows.get(type.id) ?? Array<number>(count).fill(0);
+        indices.forEach((index, i) => { amounts[offset + i] = type.expenseDP[index]; });
+        rows.set(type.id, amounts);
+      }
+      offset += indices.length;
+    }
+    return [...rows].filter(([, amounts]) => amounts.some(Boolean)).map(([id, expenseDP]) =>
+      ({ id, name: typeNames.get(id) ?? "Пока не известен", expenseDP }));
+  }
+
   return {
     weeks: parts.flatMap(({ year, weeks, indices }) => indices.map((index) => ({ ...weeks[index], year }))),
     manualBalance: concat((ledger) => ledger.manualBalance),
@@ -50,7 +67,7 @@ export function buildCashflowChartData(
     comparison: withComparison ? {
       summary: amounts((ledger) => ledger),
       projects: projects.map(({ id, name }, index) => ({
-        id, name,
+        id, name, workTypes: projectTypes(index),
         ...amounts((ledger) => ledger.comparisonProjects[index]),
       })),
     } : null,

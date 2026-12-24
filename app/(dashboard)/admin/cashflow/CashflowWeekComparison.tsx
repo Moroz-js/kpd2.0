@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import type { CashflowWeekAmounts } from "@/lib/cashflow-balance";
+import { compareWorkTypes } from "@/lib/cashflow-period-comparison";
 import { cashflowChargeWeekKey } from "@/lib/cashflow-charge-filter";
 import { formatMoneyWhole } from "@/lib/format";
 import type { buildCashflowChartData } from "@/lib/services/cashflow-chart";
@@ -65,6 +66,35 @@ export function CashflowComparisonCells({ a, b, difference, expense = false }: {
   );
 }
 
+export function ComparisonProjectRow({ project, query, onClose }: {
+  project: ReturnType<typeof compareWorkTypes>[number] & { workTypes: ReturnType<typeof compareWorkTypes> };
+  query: Record<string, string>;
+  onClose: () => void;
+}) {
+  const [expanded, setExpanded] = React.useState(false);
+  const { id, name, expenseA, expenseB, difference, workTypes } = project;
+  const Chevron = expanded ? ChevronDown : ChevronRight;
+  return <>
+    <tr className="border-b">
+      <th scope="row" className="py-2 pl-6 pr-2 text-left font-normal">
+        <div className="flex items-start gap-1">
+          <button type="button" className="rounded p-0.5 hover:bg-neutral-100 disabled:invisible"
+            aria-label={name} aria-expanded={expanded} disabled={!workTypes.length} onClick={() => setExpanded(!expanded)}>
+            <Chevron className="size-4" />
+          </button>
+          <Link href={{ pathname: "/admin/projects/" + id, query }} prefetch={false} onNavigate={onClose}
+            className="underline underline-offset-2 hover:text-blue-700">{name}</Link>
+        </div>
+      </th>
+      <CashflowComparisonCells a={expenseA} b={expenseB} difference={difference} expense />
+    </tr>
+    {expanded && workTypes.map((type) => <tr key={type.id} className="border-b bg-neutral-50 text-xs">
+      <th scope="row" className="py-1.5 pl-14 pr-2 text-left font-normal">{type.name}</th>
+      <CashflowComparisonCells a={type.expenseA} b={type.expenseB} difference={type.difference} expense />
+    </tr>)}
+  </>;
+}
+
 export function CashflowWeekComparison({ week, seriesA, seriesB, projectId, onClose }: {
   week: WeekHeader;
   seriesA: ChartSeries;
@@ -86,7 +116,7 @@ export function CashflowWeekComparison({ week, seriesA, seriesB, projectId, onCl
     const expenseB = readAmount(projectId === undefined ? b : right.summary, "expenseDP", right.index);
     if (name === undefined || (projectId === undefined && !expenseA && !expenseB)) return [];
     const difference = left.index < 0 || right.index < 0 ? null : (expenseB ?? 0) - (expenseA ?? 0);
-    return [{ id, name, expenseA, expenseB, difference }];
+    return [{ id, name, expenseA, expenseB, difference, workTypes: compareWorkTypes(a, b, [left.index], [right.index]) }];
   }).sort((a, b) =>
     Math.abs(b.difference ?? 0) - Math.abs(a.difference ?? 0) || a.name.localeCompare(b.name, "ru")
   );
@@ -137,19 +167,7 @@ export function CashflowWeekComparison({ week, seriesA, seriesB, projectId, onCl
             </thead>
             {expanded && (
               <tbody>
-                {projects.map(({ id, name, expenseA, expenseB, difference }) => (
-                  <tr key={id} className="border-b">
-                    <th scope="row" className="py-2 pl-7 pr-2 text-left font-normal">
-                      <Link
-                        href={{ pathname: `/admin/projects/${id}`, query }}
-                        prefetch={false}
-                        onNavigate={onClose}
-                        className="underline underline-offset-2 hover:text-blue-700"
-                      >{name}</Link>
-                    </th>
-                    <CashflowComparisonCells a={expenseA} b={expenseB} difference={difference} expense />
-                  </tr>
-                ))}
+                {projects.map((project) => <ComparisonProjectRow key={project.id} project={project} query={query} onClose={onClose} />)}
                 {projects.length === 0 && (
                   <tr><td colSpan={4} className="px-2 py-3 text-center text-muted-foreground">Расходов на эту неделю нет</td></tr>
                 )}

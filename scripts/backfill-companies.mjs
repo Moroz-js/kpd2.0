@@ -1,3 +1,4 @@
+import { companySlug } from "../lib/company-slug.mjs";
 import { pathToFileURL } from "node:url";
 import { MISC_COMPANY_GROUP } from "../lib/company-cabinet-constants.mjs";
 import { getDatabaseUrl } from "./database-url.mjs";
@@ -30,6 +31,16 @@ export async function backfillCompanies(url) {
         return tx.$executeRaw`UPDATE "clients" SET "companyId" = ${company.id}
           WHERE "company" = ${name} AND "companyId" IS NULL`;
       });
+    }
+    const companies = await db.company.findMany({
+      select: { id: true, name: true, slug: true }, orderBy: { id: "asc" },
+    });
+    const used = new Set(companies.map((c) => c.slug).filter(Boolean));
+    for (const company of companies) {
+      if (company.slug) continue;
+      const slug = companySlug(company.name, used);
+      used.add(slug);
+      await db.$executeRaw`UPDATE "companies" SET "slug" = ${slug} WHERE "id" = ${company.id} AND "slug" IS NULL`;
     }
     console.log(`[companies] Привязано клиентов: ${linked}`);
   } finally {

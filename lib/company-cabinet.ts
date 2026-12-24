@@ -1,7 +1,7 @@
 import { moscowDateKey } from "@/lib/iso-weeks";
 
 export type CabinetTab = "summary" | "invoices" | "projects" | "access";
-export type CabinetQuery = { tab?: string | string[]; year?: string | string[]; view?: string | string[] };
+export type CabinetQuery = { group?: string | string[]; project?: string | string[]; tab?: string | string[]; year?: string | string[]; view?: string | string[] };
 
 export function cabinetTab(value: CabinetQuery["tab"], staff: boolean): CabinetTab {
   if (value === "invoices") return value;

@@ -19,6 +19,7 @@ export type CashflowWeekAmounts = Pick<CashflowBalanceResult, "balanceStartDP" |
 };
 
 export type CashflowWeekProject = CashflowWeekAmounts & {
+  workTypes?: { id: string; name?: string; expenseDP: number[] }[];
   id: string;
   name: string;
 };

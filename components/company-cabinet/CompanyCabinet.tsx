@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useRef, useState, useTransition } from "react";
 import { ChevronLeft, LogOut } from "lucide-react";
 import { toast } from "sonner";
@@ -25,6 +25,7 @@ export function CompanyCabinet({ data, adminCompanyId, preview = false, tab }: {
 }) {
   const adminPath = adminCompanyId ? `/admin/clients/companies/${adminCompanyId}` : null;
   const router = useRouter();
+  const pathname = usePathname();
   const [saving, setSaving] = useState(false);
   const busy = useRef(false);
   const [refreshing, startTransition] = useTransition();
@@ -33,13 +34,15 @@ export function CompanyCabinet({ data, adminCompanyId, preview = false, tab }: {
   const invoiceNavigationYear = tab === "invoices" || data.invoices.some(({ month }) => month !== null)
     ? data.year : null;
 
-  function href(nextTab = tab, year = data.year, guestView = preview) {
+  function href(nextTab = tab, year = data.year, guestView = preview, group = data.filters.group, project = data.filters.project) {
     const params = new URLSearchParams();
+    if (group) params.set("group", group);
+    if (project) params.set("project", project);
     if (nextTab !== "summary") params.set("tab", nextTab);
     if (year !== null) params.set("year", String(year));
     if (adminPath && guestView) params.set("view", "guest");
     const query = params.toString();
-    return `${adminPath ?? "/cabinet"}${query ? `?${query}` : ""}`;
+    return `${adminPath ?? pathname}${query ? `?${query}` : ""}`;
   }
 
   const save: SaveCabinet = async (operation) => {
@@ -73,7 +76,7 @@ export function CompanyCabinet({ data, adminCompanyId, preview = false, tab }: {
         {staff && <Link href="/admin/clients/companies" className="mb-1 inline-flex items-center gap-0.5 text-sm text-neutral-500 hover:text-neutral-900">
           <ChevronLeft className="size-4" />К списку
         </Link>}
-        <h1 className="break-words text-2xl font-semibold text-neutral-900">{data.name}</h1>
+        <h1 className="break-words text-2xl font-semibold text-neutral-900">Контент-производство – {data.name}</h1>
         {data.departments.length > 0 && <p className="mt-1 text-sm text-neutral-500">Клиенты – {data.departments.join(", ")}</p>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -95,6 +98,22 @@ export function CompanyCabinet({ data, adminCompanyId, preview = false, tab }: {
         )}>{label}</Link>
       ))}
     </nav>
+    {tab === "summary" && <div className="flex flex-wrap gap-3">
+      <label className="grid min-w-0 max-w-full gap-1 text-xs text-neutral-600">Группа проектов
+        <CabinetSelect aria-label="Группа проектов" className="w-64" value={data.filters.group ?? ""} onChange={(e) =>
+          router.replace(href(tab, data.year, preview, e.target.value, ""), { scroll: false })}>
+          <option value="">Все</option>
+          {data.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
+        </CabinetSelect>
+      </label>
+      <label className="grid min-w-0 max-w-full gap-1 text-xs text-neutral-600">Проект
+        <CabinetSelect aria-label="Проект" className="w-80" value={data.filters.project ?? ""} onChange={(e) =>
+          router.replace(href(tab, data.year, preview, data.filters.group, e.target.value), { scroll: false })}>
+          <option value="">Все</option>
+          {data.filters.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+        </CabinetSelect>
+      </label>
+    </div>}
     {tab === "summary" && <CabinetSummary key={data.year} data={data} />}
     {tab === "invoices" && <CabinetInvoices data={data} save={staff ? save : undefined} saving={saving || refreshing} />}
     {staff && data.settings && tab === "projects" && <CabinetProjects data={data} settings={data.settings} save={save} pending={saving || refreshing} />}
