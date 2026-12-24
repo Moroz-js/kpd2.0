@@ -100,14 +100,17 @@ export function CompanyCabinet({ data, adminCompanyId, preview = false, tab }: {
     </nav>
     {tab === "summary" && <div className="flex flex-wrap gap-3">
       <label className="grid min-w-0 max-w-full gap-1 text-xs text-neutral-600">Группа проектов
-        <CabinetSelect aria-label="Группа проектов" className="w-64" value={data.filters.group ?? ""} onChange={(e) =>
-          router.replace(href(tab, data.year, preview, e.target.value, ""), { scroll: false })}>
+        <CabinetSelect aria-label="Группа проектов" className="w-56" value={data.filters.group ?? ""} onChange={(e) => {
+          const group = e.target.value;
+          const keepProject = !group || data.filters.projectGroups.includes(group);
+          router.replace(href(tab, data.year, preview, group, keepProject ? data.filters.project : ""), { scroll: false });
+        }}>
           <option value="">Все</option>
           {data.groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}
         </CabinetSelect>
       </label>
       <label className="grid min-w-0 max-w-full gap-1 text-xs text-neutral-600">Проект
-        <CabinetSelect aria-label="Проект" className="w-80" value={data.filters.project ?? ""} onChange={(e) =>
+        <CabinetSelect aria-label="Проект" className="w-56" value={data.filters.project ?? ""} onChange={(e) =>
           router.replace(href(tab, data.year, preview, data.filters.group, e.target.value), { scroll: false })}>
           <option value="">Все</option>
           {data.filters.projects.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}

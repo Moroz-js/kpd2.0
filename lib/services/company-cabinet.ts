@@ -88,11 +88,16 @@ export async function readCompanyCabinet(
   const ids = new Set(projectFilter ? [projectFilter.id] : summaryProjects.map((p) => p.id));
   const selectedGroups = groups.filter((g) => (!groupFilter || g.id === groupFilter)
     && (!projectFilter || memberships.get(projectFilter.id)?.has(g.id)));
+  // Empty ID is a display-only group. Keep unassigned projects visible when
+  // rendering group rows without the old aggregate “Основной блок” row.
+  if (tab === "summary" && !groupFilter && projects.some((p) => ids.has(p.id) && !p.companyGroups.length)) {
+    selectedGroups.push({ id: "", name: "Без группы", included: true, fixed: false, customer: null, department: null });
+  }
   const projectsByGroup = new Map(selectedGroups.map((g) => [g.id, new Map<string, CabinetMonth[]>()]));
   for (const p of projects) {
     if (!ids.has(p.id)) continue;
-    const groupId = p.companyGroups[0]?.groupId;
-    if (groupId) projectsByGroup.get(groupId)?.set(p.id, emptyCabinetMonths());
+    const groupId = p.companyGroups[0]?.groupId ?? "";
+    projectsByGroup.get(groupId)?.set(p.id, emptyCabinetMonths());
   }
   const chargeYears = [...new Set(normalizedCharges.flatMap(({ month }) =>
     month ? [Number(month.slice(0, 4))] : []))].sort((a, b) => a - b);
@@ -121,7 +126,7 @@ export async function readCompanyCabinet(
     if (tab === "summary" && !inSummary(row)) return [];
     const groupId = row.groupId;
     if (month && inSummary(row)) {
-      const byProject = groupId ? projectsByGroup.get(groupId) : undefined;
+      const byProject = projectsByGroup.get(groupId ?? "");
       if (byProject) {
         if (!byProject.has(project.id)) byProject.set(project.id, emptyCabinetMonths());
         addCabinetCharge(byProject.get(project.id)!, Number(month.slice(-2)) - 1, row);
@@ -129,7 +134,7 @@ export async function readCompanyCabinet(
     }
     return [{
       id: charge.id, number: charge.chargeNumber, status, amount,
-      projectName: project.name,
+      projectId: project.id, projectName: project.name,
       month, groupId, paymentPurpose: charge.paymentPurpose,
       documents: [...(charge.attachments ?? []), ...(charge.order?.attachments ?? [])],
       invoiceNumber: charge.invoiceNumber,
@@ -152,7 +157,10 @@ export async function readCompanyCabinet(
 
   return {
     name: company.name,
-    filters: { group: groupFilter, project: projectFilter?.id, projects: summaryProjects },
+    filters: {
+      group: groupFilter, project: projectFilter?.id, projects: summaryProjects,
+      projectGroups: projectFilter ? [...(memberships.get(projectFilter.id) ?? [])] : [],
+    },
     expenses,
     departments: [...new Set(company.clients.filter((c) => c.company === company.name).map((c) => c.department))].sort((a, b) => a.localeCompare(b, "ru")),
     groups,

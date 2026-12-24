@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useId, useRef, useState, type MouseEvent } from "react";
+import { Tooltip } from "@base-ui/react/tooltip";
 import { Cell, Pie, PieChart } from "recharts";
 import { cn } from "@/lib/utils";
 import type { CompanyCabinetData } from "@/lib/services/company-cabinet";
@@ -13,51 +14,84 @@ export function CabinetExpenses({ expenses, staff }: {
   expenses: NonNullable<CompanyCabinetData["expenses"]>; staff: boolean;
 }) {
   const [mode, setMode] = useState<"plan" | "fact">("fact");
-  const [active, setActive] = useState<string>();
+  const [active, setActive] = useState<{ id: string; anchor: Tooltip.Positioner.Props["anchor"] }>();
+  const pie = useRef<HTMLDivElement>(null);
+  const tooltipId = useId();
   const { rub } = cabinetMoney(staff);
   const { segments, empty } = expenses[mode];
   const common = segments.filter((s) => s.kind === "common");
-  const hovered = segments.find((s) => s.id === active);
+  const hovered = segments.find((s) => s.id === active?.id);
   const color = (s: typeof segments[number], index: number) => s.kind === "unknown" ? "#a3a3a3"
     : s.kind === "common" ? "hsl(215 9% " + (32 + 46 * common.indexOf(s) / common.length) + "%)"
     : colors[index] ?? "hsl(" + (index * 137.5 % 360) + " 56% 49%)";
-  const toggle = <div className="inline-flex rounded-md border bg-neutral-100 p-0.5">
+  const highlight = (index: number, anchor: Tooltip.Positioner.Props["anchor"]) => setActive({ id: segments[index].id, anchor });
+  function highlightSector(_: unknown, index: number, event: MouseEvent<SVGGraphicsElement>) {
+    // Recharts replaces sector paths on hover. Anchor to a point in the stable chart container.
+    const container = pie.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    highlight(index, {
+      contextElement: container,
+      getBoundingClientRect() {
+        const { left, top } = container.getBoundingClientRect();
+        return new DOMRect(left + x, top + y, 1, 1);
+      },
+    });
+  }
+  const clear = () => setActive(undefined);
+  const toggle = <div className="inline-flex overflow-hidden rounded-md border bg-white">
     {(["plan", "fact"] as const).map((key) => <button type="button" key={key} aria-pressed={mode === key}
-      className={cn("rounded px-3 py-1 text-xs font-medium text-neutral-500", mode === key && "bg-white text-neutral-900 shadow-sm")}
+      className={cn("px-3 py-1 text-xs font-medium text-neutral-700", mode === key && "bg-neutral-900 text-white")}
       onClick={() => { setMode(key); setActive(undefined); }}>{key === "plan" ? "План" : "Факт"}</button>)}
   </div>;
-  return <CabinetSection title="Расходы по видам работ" action={toggle}>
-    <div className="grid items-start gap-4 rounded-md border bg-white p-4 text-xs md:grid-cols-[260px_1fr]">
-      <div className="relative mx-auto flex min-h-48 max-w-full items-center justify-center">
-        {segments.length ? <PieChart width={250} height={250}>
-          <Pie data={segments} nameKey="name" dataKey="amount" outerRadius={118} startAngle={90} endAngle={-270}
-            onMouseEnter={(_, i) => setActive(segments[i].id)} onMouseLeave={() => setActive(undefined)}
-            isAnimationActive={false}>
-            {segments.map((s, i) => <Cell key={s.id} fill={color(s, i)} fillOpacity={!hovered || hovered === s ? 1 : 0.3} />)}
-          </Pie>
-        </PieChart> : <span className="text-neutral-500">Нет расходов</span>}
-        {hovered && <div role="tooltip" className="pointer-events-none absolute bottom-1 max-w-60 rounded-md border bg-white px-3 py-2 shadow-sm">
-          <b>{hovered.name}</b><div>{percent(hovered.percent)} · {rub(hovered.amount)}</div>
-        </div>}
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <div>
-          {segments.map((s, i) => <div key={s.id}>
-            {s === common[0] && <div className="mt-2 flex justify-between gap-2 border-t px-2 py-2 font-medium">
-              Общепроектные расходы <span>{percent(common.reduce((sum, row) => sum + row.percent, 0))}</span>
-            </div>}
-            <div tabIndex={0} onFocus={() => setActive(s.id)} onBlur={() => setActive(undefined)}
-              onMouseEnter={() => setActive(s.id)} onMouseLeave={() => setActive(undefined)}
-              className={cn("flex items-center gap-2 rounded px-2 py-1.5", s.kind === "common" && "pl-5", s === hovered && "bg-blue-50")}>
-              <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: color(s, i) }} />
-              <span className="min-w-0 flex-1 wrap-anywhere">{s.name}</span><span className="tabular-nums">{percent(s.percent)}</span>
-            </div>
-          </div>)}
+  return <div className="w-full max-w-[860px] rounded-lg border bg-white p-4">
+    <CabinetSection title="Виды работ" action={toggle}>
+      <div className="grid items-start gap-4 text-xs sm:grid-cols-[200px_minmax(0,1fr)]">
+        <div ref={pie} className="mx-auto flex min-h-48 max-w-full items-center justify-center sm:sticky sm:top-3">
+          {segments.length ? <PieChart width={200} height={200}>
+            <Pie data={segments} nameKey="name" dataKey="amount" outerRadius={91} startAngle={90} endAngle={-270}
+              onMouseEnter={highlightSector} onMouseLeave={clear} onClick={highlightSector}
+              isAnimationActive={false}>
+              {segments.map((s, i) => <Cell key={s.id} fill={color(s, i)} fillOpacity={!hovered || hovered === s ? 1 : 0.25}
+                className={cn("origin-center cursor-pointer motion-safe:transition-transform", hovered === s && "scale-[1.04]")} />)}
+            </Pie>
+          </PieChart> : <span className="text-neutral-500">Нет расходов</span>}
         </div>
-        <div className="text-neutral-400">
-          {empty.map((name) => <div key={name} className="flex justify-between gap-2 px-2 py-1.5">{name}<span>—</span></div>)}
+        <div className="grid min-w-0 gap-4 min-[850px]:grid-cols-[minmax(0,4fr)_minmax(0,3fr)]">
+          <div>
+            {segments.map((s, i) => <div key={s.id}>
+              {s === common[0] && <div className="mt-2 flex justify-between gap-2 border-t px-2 py-2 font-medium">
+                Общепроектные расходы <span>{percent(common.reduce((sum, row) => sum + row.percent, 0))}</span>
+              </div>}
+              <button type="button" aria-describedby={active?.id === s.id ? tooltipId : undefined}
+                onFocus={(e) => highlight(i, e.currentTarget)} onBlur={clear}
+                onMouseEnter={(e) => highlight(i, e.currentTarget)} onMouseLeave={clear}
+                onClick={(e) => highlight(i, e.currentTarget)} onKeyDown={(e) => { if (e.key === "Escape") clear(); }}
+                className={cn("flex w-full items-center gap-2 rounded px-2 py-1 text-left", s.kind === "common" && "pl-5", s === hovered && "bg-blue-50")}>
+                <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: color(s, i) }} />
+                <span className="min-w-0 flex-1 wrap-anywhere">{s.name}</span><span className="tabular-nums">{percent(s.percent)}</span>
+              </button>
+            </div>)}
+          </div>
+          <div className="text-neutral-400">
+            {empty.map((name) => <div key={name} className="flex items-center gap-2 px-2 py-1">
+              <span className="size-2.5 shrink-0 rounded-sm border" />
+              <span className="min-w-0 flex-1 wrap-anywhere">{name}</span><span>—</span>
+            </div>)}
+          </div>
         </div>
       </div>
-    </div>
-  </CabinetSection>;
+    </CabinetSection>
+    {hovered && active && <Tooltip.Root open onOpenChange={(open) => { if (!open) clear(); }}>
+      <Tooltip.Portal>
+        <Tooltip.Positioner anchor={active.anchor} sideOffset={6} className="pointer-events-none z-50 data-anchor-hidden:invisible">
+          <Tooltip.Popup role="tooltip" id={tooltipId} className="max-w-[min(18rem,90vw)] rounded-md bg-neutral-900 px-3 py-1.5 text-xs wrap-anywhere text-white shadow-sm">
+            <b>{hovered.name}</b> · {percent(hovered.percent)} · {rub(hovered.amount)}
+          </Tooltip.Popup>
+        </Tooltip.Positioner>
+      </Tooltip.Portal>
+    </Tooltip.Root>}
+  </div>;
 }

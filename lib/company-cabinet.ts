@@ -68,11 +68,11 @@ export function buildCabinetYear(year: number, groups: { id: string; included: b
   for (const charge of charges) {
     if (!charge.month?.startsWith(`${year}-`)) continue;
     const monthIndex = Number(charge.month.slice(-2)) - 1;
-    if (charge.groupId === null) {
+    const group = groupRows.get(charge.groupId ?? "");
+    if (!group && charge.groupId === null) {
       addCabinetCharge(main, monthIndex, charge);
       continue;
     }
-    const group = groupRows.get(charge.groupId);
     if (!group) continue;
     addCabinetCharge(group.months, monthIndex, charge);
     addCabinetCharge(group.included ? main : excluded, monthIndex, charge);
@@ -93,40 +93,26 @@ export function cabinetTotals(months: CabinetMonth[], actualMonths: number) {
   return { plan: planH1 + planH2, fact: factH1 + factH2, planH1, planH2, factH1, factH2 };
 }
 
-export function cabinetRunningTotal(months: CabinetMonth[], actualMonths: number) {
-  let plan = 0;
-  let paid = 0;
-  return months.map((m, i) => {
-    plan += m.plan;
-    paid += m.paid;
-    return i < actualMonths ? paid : plan;
-  });
+// Annual and half-year facts include payments already made this month.
+// The monthly columns and the trend switch to the plan at the start of this month.
+export function pastMonthCount(year: number, currentMonth: string) {
+  return CABINET_MONTHS.filter((month) => monthKey(year, month) < currentMonth).length;
 }
 
-export function buildCabinetTrend(months: CabinetMonth[], actualMonths: number, clientPlan: number | null) {
-  const totals = cabinetRunningTotal(months, 12);
-  const start = Math.max(1, actualMonths);
-  const initialAmount = actualMonths ? totals[actualMonths - 1] : 0;
-  const finalAmount = cabinetTotals(months, actualMonths).plan;
-  const points = CABINET_MONTHS.map((month, i) => ({
-    month,
-    paid: month <= actualMonths ? totals[i] : null,
-    projection: actualMonths < 12 && month >= start
-      ? initialAmount + (finalAmount - initialAmount) * (month - start) / (12 - start)
-      : null,
-  }));
-  let intersection: number | null = null;
-  if (clientPlan !== null) {
-    for (let i = 0; i < actualMonths; i++) {
-      if (totals[i] === clientPlan) {
-        intersection = i + 1;
-        break;
-      }
-      if (i > 0 && (totals[i - 1] - clientPlan) * (totals[i] - clientPlan) < 0) {
-        intersection = i + (clientPlan - totals[i - 1]) / (totals[i] - totals[i - 1]);
-        break;
-      }
-    }
-  }
-  return { points, intersection, finalAmount };
+export function cabinetMonthAmount(value: CabinetMonth, month: number, pastMonths: number) {
+  return month <= pastMonths ? value.paid : value.plan;
+}
+
+export function buildCabinetTrend(months: CabinetMonth[], pastMonths: number) {
+  let total = 0;
+  return months.map((value, i) => {
+    const month = i + 1;
+    total += cabinetMonthAmount(value, month, pastMonths);
+    return {
+      month,
+      paid: month <= pastMonths ? total : null,
+      // Join the two lines at the last closed month without counting it twice.
+      projection: pastMonths < 12 && month >= pastMonths ? total : null,
+    };
+  });
 }
