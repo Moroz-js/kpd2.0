@@ -58,15 +58,22 @@ function DocumentRow({ doc, owner, refresh }: { doc: DocumentItem; owner: Owner;
   const [title, setTitle] = useState(doc.title);
   const [confirm, setConfirm] = useState(false);
   const [pending, setPending] = useState(false);
-  async function save(patch?: Partial<DocumentItem>) {
-    setPending(true);
-    try {
-      await request("/api/documents/" + doc.id, patch ? "PATCH" : "DELETE", patch);
-      await refresh();
-    } catch (error) {
-      setTitle(doc.title);
-      showError(error);
-    } finally { setPending(false); }
+  const [renaming, setRenaming] = useState(false);
+  const writes = useRef(Promise.resolve());
+  function save(patch?: Partial<DocumentItem>) {
+    // Blur fires before the click on the next control. Keep it enabled and serialize both writes.
+    const setBusy = patch?.title !== undefined ? setRenaming : setPending;
+    setBusy(true);
+    writes.current = writes.current.then(async () => {
+      try {
+        await request("/api/documents/" + doc.id, patch ? "PATCH" : "DELETE", patch);
+        await refresh();
+      } catch (error) {
+        if (patch?.title !== undefined) setTitle(doc.title);
+        showError(error);
+      } finally { setBusy(false); }
+    });
+    return writes.current;
   }
   return <div className="space-y-1.5 border-b py-2">
     <div className="flex flex-wrap items-center gap-2">
@@ -74,12 +81,13 @@ function DocumentRow({ doc, owner, refresh }: { doc: DocumentItem; owner: Owner;
         onChange={(e) => void save({ kind: e.target.value })}>
         {documentKinds[owner].map((kind) => <option key={kind}>{kind}</option>)}
       </select>
-      <Input className="min-w-36 flex-1" aria-label="Название документа" value={title} disabled={pending}
+      <Input className="min-w-36 flex-1" aria-label="Название документа" value={title} disabled={pending || renaming}
         onChange={(e) => setTitle(e.target.value)}
         onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); e.currentTarget.blur(); } }}
         onBlur={() => {
-          if (!title.trim()) setTitle(doc.title);
-          else if (title.trim() !== doc.title) void save({ title: title.trim() });
+          const next = title.trim() || doc.title;
+          setTitle(next);
+          if (next !== doc.title) void save({ title: next });
         }} />
       <label className="flex items-center gap-1"><input type="checkbox" checked={doc.visible} disabled={pending}
         onChange={(e) => void save({ visible: e.target.checked })} />Видно клиенту</label>

@@ -42,7 +42,7 @@ export function CabinetInvoices({ data, save, saving }: { data: CompanyCabinetDa
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center gap-2">
       <FilterResetButton active={monthFilter.length !== 12 || statusFilter.length > 0 || groupFilter.length > 0} onClick={() => { setStatusFilter([]); setGroupFilter([]); setMonthFilter(months.map((m) => m.value)); }} />
-      <MultiSelectFilter label="Месяц" options={months} value={monthFilter} onChange={setMonthFilter} />
+      <MultiSelectFilter label="Месяц" options={months} value={monthFilter} onChange={setMonthFilter} resetToAll />
       <MultiSelectFilter label="Статус" options={statusOptions} value={statusFilter} onChange={setStatusFilter} />
       <MultiSelectFilter label="Группа проектов" options={groupOptions} value={groupFilter} onChange={setGroupFilter} />
     </div>

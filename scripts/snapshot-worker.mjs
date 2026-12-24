@@ -290,20 +290,23 @@ async function applyRetention(currentDate) {
   }
 }
 
-async function check() {
-  if (!process.env.DATABASE_URL) throw new Error("Не задан DATABASE_URL");
+// Financial snapshots exclude their own storage and live attachments (including private links).
+const EXCLUDED_MODELS = new Set(["SnapshotRun", "SnapshotObject", "BusinessDocument", "DocumentChunk"]);
+
+/** @param {readonly {name: string}[]} [models] */
+export function checkSnapshotModels(models = Prisma.dmmf.datamodel.models) {
   const configured = new Set(MODELS.map(([model]) => model));
-  const missingModels = Prisma.dmmf.datamodel.models
+  const missingModels = models
     .map((model) => model.name)
-    .filter(
-      (model) =>
-        model !== "SnapshotRun" &&
-        model !== "SnapshotObject" &&
-        !configured.has(model)
-    );
+    .filter((model) => !EXCLUDED_MODELS.has(model) && !configured.has(model));
   if (missingModels.length) {
     throw new Error(`Snapshot registry не содержит модели: ${missingModels.join(", ")}`);
   }
+}
+
+async function check() {
+  if (!process.env.DATABASE_URL) throw new Error("Не задан DATABASE_URL");
+  checkSnapshotModels();
   await checkStorage();
   await prisma.$queryRaw`SELECT 1`;
   await prisma.snapshotRun.count();
