@@ -1,6 +1,6 @@
 "use client";
 
-import { useId, useRef, useState, type MouseEvent } from "react";
+import { useId, useRef, useState } from "react";
 import { Tooltip } from "@base-ui/react/tooltip";
 import { Cell, Pie, PieChart } from "recharts";
 import { cn } from "@/lib/utils";
@@ -25,13 +25,13 @@ export function CabinetExpenses({ expenses, staff }: {
     : s.kind === "common" ? "hsl(215 9% " + (32 + 46 * common.indexOf(s) / common.length) + "%)"
     : colors[index] ?? "hsl(" + (index * 137.5 % 360) + " 56% 49%)";
   const highlight = (index: number, anchor: Tooltip.Positioner.Props["anchor"]) => setActive({ id: segments[index].id, anchor });
-  function highlightSector(_: unknown, index: number, event: MouseEvent<SVGGraphicsElement>) {
+  function highlightSector(index: number, point: { clientX: number; clientY: number }) {
     // Recharts replaces sector paths on hover. Anchor to a point in the stable chart container.
     const container = pie.current;
     if (!container) return;
     const rect = container.getBoundingClientRect();
-    const x = event.clientX - rect.left;
-    const y = event.clientY - rect.top;
+    const x = point.clientX - rect.left;
+    const y = point.clientY - rect.top;
     highlight(index, {
       contextElement: container,
       getBoundingClientRect() {
@@ -52,7 +52,12 @@ export function CabinetExpenses({ expenses, staff }: {
         <div ref={pie} className="mx-auto flex min-h-48 max-w-full items-center justify-center sm:sticky sm:top-3">
           {segments.length ? <PieChart width={200} height={200}>
             <Pie data={segments} nameKey="name" dataKey="amount" outerRadius={91} startAngle={90} endAngle={-270}
-              onMouseEnter={highlightSector} onMouseLeave={clear} onClick={highlightSector}
+              onMouseEnter={(_, i, e) => highlightSector(i, e)} onMouseLeave={clear}
+              onTouchEnd={(_, i, event) => {
+                // A tap also emits a synthetic mouseout when Recharts replaces the path.
+                if (event.cancelable) event.preventDefault();
+                highlightSector(i, event.changedTouches[0]);
+              }}
               isAnimationActive={false}>
               {segments.map((s, i) => <Cell key={s.id} fill={color(s, i)} fillOpacity={!hovered || hovered === s ? 1 : 0.25}
                 className={cn("origin-center cursor-pointer motion-safe:transition-transform", hovered === s && "scale-[1.04]")} />)}
