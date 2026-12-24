@@ -45,18 +45,18 @@ function fixture() {
 }
 
 describe("KD-401 — сравнение недели кэшфлоу", () => {
-  it("uses the table amounts with the source's Moscow week, including the previously entered manual balance", () => {
+  it("keeps the company cash balance but compares all estimates before the source's Moscow week", () => {
     const tables = fixture();
     const comparisonA = buildCashflowChartData(tables, range, before, true);
     const comparisonB = buildCashflowChartData(tables, range, after, true);
     const index49 = comparisonA.weeks.findIndex(({ week }) => week === 49);
     expect(comparisonA.comparison?.summary.expenseDP[index49]).toBe(90);
-    expect(comparisonB.comparison?.summary.expenseDP[index49]).toBe(58);
+    expect(comparisonB.comparison?.summary.expenseDP[index49]).toBe(69);
     expect(comparisonB.comparison?.summary.balanceStartDP[index49]).toBe(200);
     expect(comparisonB.comparison?.summary.balanceEndDP[index49]).toBe(292);
     expect(comparisonB.comparison?.projects.find(({ id }) => id === "active")).toMatchObject({
       balanceStartDP: expect.arrayContaining([15]),
-      balanceEndDP: expect.arrayContaining([105]),
+      balanceEndDP: expect.arrayContaining([94]),
     });
     expect(comparisonB.comparison?.projects.find(({ id }) => id === "archived")?.expenseDP[index49]).toBe(12);
 
@@ -66,11 +66,11 @@ describe("KD-401 — сравнение недели кэшфлоу", () => {
       for (const week of [48, 49, 50]) {
         const i = chart.weeks.findIndex((item) => item.week === week);
         const j = table.weeks.findIndex((item) => item.week === week);
-        expect([
-          summary.balanceStartDP[i], summary.balanceEndDP[i], summary.income[i], summary.expenseDP[i],
-        ]).toEqual([
-          table.summary.balanceStart[j], table.summary.balanceEndDP[j], table.summary.incomePlanFact[j], table.summary.expensePlanDP[j],
+        expect([summary.balanceStartDP[i], summary.balanceEndDP[i], summary.income[i]]).toEqual([
+          table.summary.balanceStart[j], table.summary.balanceEndDP[j], table.summary.incomePlanFact[j],
         ]);
+        const unpaid = asOf === after && week === 49 ? 11 : 0;
+        expect(summary.expenseDP[i]).toBe(table.summary.expensePlanDP[j] + unpaid);
         expect(projects.reduce((sum, project) => sum + project.expenseDP[i], 0)).toBe(summary.expenseDP[i]);
       }
     }

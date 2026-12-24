@@ -10,7 +10,7 @@ import { cashflowChargeWeekKey, compareCashflowWeeks, type CashflowWeek } from "
 import { cashflowDifference, cashflowPeriodWeeks, compareCashflowPeriod } from "@/lib/cashflow-period-comparison";
 import { moscowDateKey } from "@/lib/iso-weeks";
 import { cn } from "@/lib/utils";
-import { ComparisonProjectRow, CashflowComparisonCells, type ChartSeries } from "./CashflowWeekComparison";
+import { ComparisonProjectRow, CashflowComparisonCells, comparisonExpenseHint, type ChartSeries } from "./CashflowWeekComparison";
 
 const METRICS = [
   { key: "balanceStartDP", label: "Баланс на начало" },
@@ -132,7 +132,8 @@ export function CashflowPeriodComparison({ weeks, current, seriesA, seriesB, pro
                   <tr className="border-b">
                     <th scope="row" className="px-2 py-2 text-left font-medium">
                       {key === "expenseDP" ? (
-                        <button type="button" aria-expanded={expanded} className="flex items-center gap-1.5 text-left hover:underline"
+                        <button type="button" aria-expanded={expanded} title={comparisonExpenseHint}
+                          className="flex items-center gap-1.5 text-left hover:underline"
                           onClick={() => setExpanded((previous) => !previous)}>
                           <Chevron aria-hidden="true" className="size-4 shrink-0" />{label}
                         </button>

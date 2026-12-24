@@ -154,9 +154,10 @@ describe("KD-404 — общепроектные расходы", () => {
     const period = [{ year: 2026, week: 49 }];
     const comparing = compareCashflowPeriod(chart, chart, period);
     expect(Object.fromEntries(comparing.projects.map(({ id, expenseA }) => [id, expenseA])))
-      .toEqual({ a: 30, book: 300, old: 90, sales: 40 });
-    expect(comparing.projects.reduce((n, row) => n + (row.expenseA ?? 0), 0)).toBe(460);
-    expect(compareCashflowPeriod(chart, chart, period, "book").a.expenseDP).toBe(300);
+      .toEqual({ a: 30, b: 11, "old-client": 5, book: 360, old: 90, sales: 40 });
+    expect(comparing.projects.reduce((n, row) => n + (row.expenseA ?? 0), 0)).toBe(536);
+    expect(comparing.a.expenseDP).toBe(536);
+    expect(compareCashflowPeriod(chart, chart, period, "book").a.expenseDP).toBe(360);
 
     const { buffer } = await buildCashflowComparisonExport(tables, range, asOf);
     const workbook = await new ExcelJS.Workbook().xlsx.load(buffer as unknown as ArrayBuffer);

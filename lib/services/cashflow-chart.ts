@@ -65,7 +65,7 @@ export function buildCashflowChartData(
       budgetCashflow: concat((ledger) => ledger.projects[index].budgetCashflow),
     })),
     comparison: withComparison ? {
-      summary: amounts((ledger) => ledger),
+      summary: amounts((ledger) => ({ ...ledger, expenseDP: ledger.comparisonExpenseDP })),
       projects: projects.map(({ id, name }, index) => ({
         id, name, workTypes: projectTypes(index),
         ...amounts((ledger) => ledger.comparisonProjects[index]),

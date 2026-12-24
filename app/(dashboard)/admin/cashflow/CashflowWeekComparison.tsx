@@ -24,6 +24,8 @@ const METRICS = [
   { key: "expenseDP", label: "Расходы (факт + план)" },
 ] as const;
 
+export const comparisonExpenseHint = "До текущей недели каждого снимка учитываются все расходы из смет, с текущей недели — план ДП. В баланс компании за прошлые недели входят только оплаченные работы.";
+
 function dateHeading({ id, businessDate, cutoffAt }: ChartSeries["source"]) {
   if (id === "live") return "от тек. даты";
   const [year, month, day] = businessDate?.slice(0, 10).split("-") ?? [];
@@ -151,7 +153,8 @@ export function CashflowWeekComparison({ week, seriesA, seriesB, projectId, onCl
                     onClick={expense ? () => setExpanded((open) => !open) : undefined}>
                     <th scope="row" className="px-2 py-2 text-left font-medium">
                       {expense ? (
-                        <button type="button" aria-expanded={expanded} className="flex items-center gap-1.5 text-left hover:underline">
+                        <button type="button" aria-expanded={expanded} title={comparisonExpenseHint}
+                          className="flex items-center gap-1.5 text-left hover:underline">
                           <Chevron aria-hidden="true" className="size-4 shrink-0" />{label}
                         </button>
                       ) : key === "income" ? (

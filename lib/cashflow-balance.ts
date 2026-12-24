@@ -33,6 +33,7 @@ export type CashflowLedgerYear = CashflowBalanceResult & {
   paid: number[]; issued: number[]; plan: number[]; expenseDP: number[];
   manualBalance: (number | null)[];
   projects: (import("./services/cashflow").CashflowProjectRow & { visible: boolean })[];
+  comparisonExpenseDP: number[];
   comparisonProjects: CashflowWeekProject[];
   commonExpenseWindows: (import("./common-expenses.mjs").CommonExpenseWindow | null)[];
 };
