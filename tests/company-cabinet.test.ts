@@ -60,7 +60,21 @@ describe("сводка кабинета", () => {
       charge(10300000, "2026-01"), charge(6600000, "2026-02"), charge(12000, "2026-02", "paid", "excluded"),
       charge(5000, "2026-02", "planned"), charge(1000, "2026-04", "planned"),
     ]);
-    expect(cabinetRunningTotal(main, 3).slice(0, 4)).toEqual([10300000, 16900000, 16900000, 16906000]);
+    expect(cabinetRunningTotal(main, 3).slice(0, 4)).toEqual([10300000, 16900000, 16900000, 16901000]);
+  });
+
+  it("сводит суммы группы, блока, накопительной строки и графика при неоплаченном счёте", () => {
+    const { main, groupRows } = buildCabinetYear(2026, groups, [
+      charge(100, "2026-05"), charge(20, "2026-05", "to_pay"),
+      charge(50, "2026-06", "planned"), charge(30, "2026-07", "planned"),
+    ]);
+    const past = pastMonthCount(2026, "2026-06");
+    for (const months of [main, groupRows.get("core")!.months]) {
+      expect(months.map((m, i) => cabinetMonthAmount(m, i + 1, past)).slice(4, 7)).toEqual([100, 50, 30]);
+    }
+    const totals = cabinetRunningTotal(main, past);
+    expect(totals.slice(4, 7)).toEqual([100, 150, 180]);
+    expect(buildCabinetTrend(main, past).map((point) => point.paid ?? point.projection)).toEqual(totals);
   });
 
   it("включает начисления без группы в основной блок до назначения группы", () => {

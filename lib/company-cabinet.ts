@@ -93,16 +93,6 @@ export function cabinetTotals(months: CabinetMonth[], actualMonths: number) {
   return { plan: planH1 + planH2, fact: factH1 + factH2, planH1, planH2, factH1, factH2 };
 }
 
-export function cabinetRunningTotal(months: CabinetMonth[], actualMonths: number) {
-  let plan = 0;
-  let paid = 0;
-  return months.map((m, i) => {
-    plan += m.plan;
-    paid += m.paid;
-    return i < actualMonths ? paid : plan;
-  });
-}
-
 // Annual and half-year facts include payments already made this month.
 // The monthly columns and the trend switch to the plan at the start of this month.
 export function pastMonthCount(year: number, currentMonth: string) {
@@ -113,11 +103,17 @@ export function cabinetMonthAmount(value: CabinetMonth, month: number, pastMonth
   return month <= pastMonths ? value.paid : value.plan;
 }
 
-export function buildCabinetTrend(months: CabinetMonth[], pastMonths: number) {
+export function cabinetRunningTotal(months: CabinetMonth[], pastMonths: number) {
   let total = 0;
   return months.map((value, i) => {
+    total += cabinetMonthAmount(value, i + 1, pastMonths);
+    return total;
+  });
+}
+
+export function buildCabinetTrend(months: CabinetMonth[], pastMonths: number) {
+  return cabinetRunningTotal(months, pastMonths).map((total, i) => {
     const month = i + 1;
-    total += cabinetMonthAmount(value, month, pastMonths);
     return {
       month,
       paid: month <= pastMonths ? total : null,

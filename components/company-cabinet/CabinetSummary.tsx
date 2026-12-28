@@ -136,13 +136,12 @@ export function CabinetSummary({ data }: { data: CompanyCabinetData }) {
       <TableBody>
         <TableRow className="font-semibold">
           <TableCell className={firstColumn}>Итого накопленным</TableCell>
-          <PeriodCells {...period} months={selected.main} monthValues={cabinetRunningTotal(selected.main, actualMonths)} />
+          <PeriodCells {...period} months={selected.main} monthValues={cabinetRunningTotal(selected.main, pastMonths)} />
         </TableRow>
         {blocks.map((block) => <Fragment key={block.key}>
           <TableRow className={cn("font-semibold text-neutral-600", block.key === "excluded" && "border-t-2 border-t-neutral-400")}>
             <TableCell className={firstColumn}>{block.name}</TableCell>
-            <PeriodCells {...period} months={selected[block.key]}
-              monthValues={selected[block.key].map((m) => m.count ? m.plan : null)} />
+            <PeriodCells {...period} months={selected[block.key]} />
           </TableRow>
           {block.groups.map((g) => {
             const expanded = !collapsed.has(g.id);
