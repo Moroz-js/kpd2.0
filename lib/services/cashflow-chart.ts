@@ -34,12 +34,13 @@ export function buildCashflowChartData(
   });
 
   const typeNames = new Map((tables.WorkType ?? []).map((row) => [String(row.id), String(row.name)]));
-  function projectTypes(projectIndex: number) {
+  type ProjectSource = "comparisonProjects" | "periodProjects";
+  function projectTypes(source: ProjectSource, projectIndex: number) {
     const rows = new Map<string, number[]>();
     const count = parts.reduce((n, part) => n + part.indices.length, 0);
     let offset = 0;
     for (const { ledger, indices } of parts) {
-      for (const type of ledger.comparisonProjects[projectIndex].workTypes ?? []) {
+      for (const type of ledger[source][projectIndex].workTypes ?? []) {
         const amounts = rows.get(type.id) ?? Array<number>(count).fill(0);
         indices.forEach((index, i) => { amounts[offset + i] = type.expenseDP[index]; });
         rows.set(type.id, amounts);
@@ -48,6 +49,17 @@ export function buildCashflowChartData(
     }
     return [...rows].filter(([, amounts]) => amounts.some(Boolean)).map(([id, expenseDP]) =>
       ({ id, name: typeNames.get(id) ?? "Пока не известен", expenseDP }));
+  }
+
+  function comparison(source: ProjectSource) {
+    if (!withComparison) return null;
+    return {
+      summary: amounts((ledger) => source === "periodProjects" ? ledger : { ...ledger, expenseDP: ledger.comparisonExpenseDP }),
+      projects: projects.map(({ id, name }, index) => ({
+        id, name, workTypes: projectTypes(source, index),
+        ...amounts((ledger) => ledger[source][index]),
+      })),
+    };
   }
 
   return {
@@ -64,12 +76,7 @@ export function buildCashflowChartData(
       cashflow: concat((ledger) => ledger.projects[index].cashflow),
       budgetCashflow: concat((ledger) => ledger.projects[index].budgetCashflow),
     })),
-    comparison: withComparison ? {
-      summary: amounts((ledger) => ({ ...ledger, expenseDP: ledger.comparisonExpenseDP })),
-      projects: projects.map(({ id, name }, index) => ({
-        id, name, workTypes: projectTypes(index),
-        ...amounts((ledger) => ledger.comparisonProjects[index]),
-      })),
-    } : null,
+    comparison: comparison("comparisonProjects"),
+    periodComparison: comparison("periodProjects"),
   };
 }

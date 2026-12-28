@@ -24,7 +24,7 @@ const METRICS = [
   { key: "expenseDP", label: "Расходы (факт + план)" },
 ] as const;
 
-export const comparisonExpenseHint = "До текущей недели каждого снимка учитываются все расходы из смет, с текущей недели — план ДП. В баланс компании за прошлые недели входят только оплаченные работы.";
+const comparisonExpenseHint = "До текущей недели каждого снимка учитываются все расходы из смет, с текущей недели — план ДП. В баланс компании за прошлые недели входят только оплаченные работы.";
 
 function dateHeading({ id, businessDate, cutoffAt }: ChartSeries["source"]) {
   if (id === "live") return "от тек. даты";

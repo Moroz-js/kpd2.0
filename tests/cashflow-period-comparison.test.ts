@@ -91,7 +91,7 @@ describe("KD-405 — период кэшфлоу", () => {
 });
 
 describe("KD-409 — расшифровка расходов по видам работ", () => {
-  it("показывает перерасход при переходе от плана к сметам, включая неоплаченные работы и прочие траты", () => {
+  it("за прошлые недели периода берёт только оплаченные работы во всех строках, сохраняя отдельное сравнение недели", () => {
     const plannedPayAt = "2026-06-03T08:00:00Z";
     const input = {
       Project: [tables.Project[0]],
@@ -110,11 +110,16 @@ describe("KD-409 — расшифровка расходов по видам р�
     const [a, b] = ["2026-06-03", "2026-06-12"].map((day) => buildCashflowChartData(input, june, new Date(day), true));
     const weeks = [{ year: 2026, week: 23 }, { year: 2026, week: 24 }];
     const result = compareCashflowPeriod(a, b, weeks);
-    expect([result.a.expenseDP, result.b.expenseDP]).toEqual([1150, 1325]);
-    expect(result.projects[0]).toMatchObject({ expenseA: 1150, expenseB: 1325, difference: 175 });
+    expect([result.a.expenseDP, result.b.expenseDP]).toEqual([1150, 800]);
+    expect(result.projects[0]).toMatchObject({ expenseA: 1150, expenseB: 800, difference: -350 });
     expect(result.projects[0].workTypes.map(({ name, difference }) => [name, difference]))
-      .toEqual([["Текст", 400], ["Прочие", 125], ["Видео", -350]]);
-    expect(compareCashflowPeriod(a, b, [weeks[0]], "p").b.expenseDP).toBe(1125);
+      .toEqual([["Видео", -350]]);
+    const project = compareCashflowPeriod(a, b, [weeks[0]], "p").b;
+    expect(project.expenseDP).toBe(600);
+    expect(project.balanceEndDP).toBe(-600);
+    const i = b.weeks.findIndex(({ week }) => week === 23);
+    expect(b.comparison?.summary.expenseDP[i]).toBe(1125);
+    expect(b.periodComparison?.summary.expenseDP[i]).toBe(600);
     expect(b.balanceEndDP).toEqual(buildCashflowChartData(input, june, new Date("2026-06-12"), false).balanceEndDP);
   });
 

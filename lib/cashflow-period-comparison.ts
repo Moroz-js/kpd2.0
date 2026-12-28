@@ -4,7 +4,7 @@ import { isoWeekStart } from "@/lib/iso-weeks";
 
 export type CashflowComparisonData = {
   weeks: CashflowWeek[];
-  comparison: { summary: CashflowWeekAmounts; projects: CashflowWeekProject[] } | null;
+  periodComparison: { summary: CashflowWeekAmounts; projects: CashflowWeekProject[] } | null;
 };
 
 type PeriodTotals = Record<keyof CashflowWeekAmounts, number | null>;
@@ -28,8 +28,8 @@ function summarize(data: CashflowComparisonData, period: CashflowWeek[], project
   const key = ({ year, week }: CashflowWeek) => cashflowChargeWeekKey(year, week);
   const weekIndices = new Map(data.weeks.map((week, i) => [key(week), i]));
   const indices = period.map((week) => weekIndices.get(key(week)) ?? -1);
-  const projects = new Map(data.comparison?.projects.map((row) => [row.id, row]));
-  const summary = projectId ? projects.get(projectId) : data.comparison?.summary;
+  const projects = new Map(data.periodComparison?.projects.map((row) => [row.id, row]));
+  const summary = projectId ? projects.get(projectId) : data.periodComparison?.summary;
   const totals: PeriodTotals = { balanceStartDP: null, balanceEndDP: null, income: null, expenseDP: null };
   if (!summary || indices.length === 0 || indices.includes(-1)) return { totals, projects, indices };
   totals.balanceStartDP = amountAt(summary.balanceStartDP, indices[0]);
