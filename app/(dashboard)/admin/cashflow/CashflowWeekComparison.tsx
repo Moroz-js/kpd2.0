@@ -7,7 +7,7 @@ import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import type { CashflowWeekAmounts } from "@/lib/cashflow-balance";
 import { compareWorkTypes } from "@/lib/cashflow-period-comparison";
 import { cashflowChargeWeekKey } from "@/lib/cashflow-charge-filter";
-import { formatMoneyWhole } from "@/lib/format";
+import { formatMoney, formatMoneyWhole } from "@/lib/format";
 import type { buildCashflowChartData } from "@/lib/services/cashflow-chart";
 import { cn } from "@/lib/utils";
 
@@ -53,16 +53,18 @@ export function CashflowComparisonCells({ a, b, difference, expense = false }: {
   difference: number | null;
   expense?: boolean;
 }) {
-  const roundedToZero = difference !== null && Math.abs(difference) < 0.5;
+  const format = (amount: number | null) =>
+    expense && amount !== null && !Number.isInteger(amount) ? formatMoney(amount) : formatMoneyWhole(amount);
+  const roundedToZero = difference !== null && Math.abs(difference) < (expense ? 0.005 : 0.5);
   const worse = !roundedToZero && difference !== null && (expense ? difference > 0 : difference < 0);
   const sign = !roundedToZero && difference !== null && difference > 0 ? "+" : "";
   const cell = "whitespace-nowrap px-2 py-2 text-right tabular-nums";
   return (
     <>
-      <td className={cell}>{formatMoneyWhole(a)}</td>
-      <td className={cell}>{formatMoneyWhole(b)}</td>
+      <td className={cell}>{format(a)}</td>
+      <td className={cell}>{format(b)}</td>
       <td className={cn(cell, "font-medium", worse && "bg-red-50 text-red-700")}>
-        {sign}{formatMoneyWhole(roundedToZero ? 0 : difference)}
+        {sign}{format(roundedToZero ? 0 : difference)}
       </td>
     </>
   );

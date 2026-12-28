@@ -31,7 +31,12 @@ function summarize(data: CashflowComparisonData, period: CashflowWeek[], project
   const projects = new Map(data.periodComparison?.projects.map((row) => [row.id, row]));
   const summary = projectId ? projects.get(projectId) : data.periodComparison?.summary;
   const totals: PeriodTotals = { balanceStartDP: null, balanceEndDP: null, income: null, expenseDP: null };
-  if (!summary || indices.length === 0 || indices.includes(-1)) return { totals, projects, indices };
+  if (indices.length === 0 || indices.includes(-1) || !data.periodComparison) return { totals, projects, indices };
+  if (!summary) {
+    // The snapshot covers these weeks but the selected project did not exist yet.
+    totals.expenseDP = 0;
+    return { totals, projects, indices };
+  }
   totals.balanceStartDP = amountAt(summary.balanceStartDP, indices[0]);
   totals.balanceEndDP = amountAt(summary.balanceEndDP, indices[indices.length - 1]);
   totals.income = sum(summary.income, indices);

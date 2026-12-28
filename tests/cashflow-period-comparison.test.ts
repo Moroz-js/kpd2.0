@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CashflowComparisonCells } from "@/app/(dashboard)/admin/cashflow/CashflowWeekComparison";
 import { describe, expect, it } from "vitest";
 import { cashflowDifference, cashflowPeriodWeeks, compareCashflowPeriod } from "@/lib/cashflow-period-comparison";
 import { filterCashflowCharges, readCashflowChargeFilter } from "@/lib/cashflow-charge-filter";
@@ -91,6 +94,37 @@ describe("KD-405 — период кэшфлоу", () => {
 });
 
 describe("KD-409 — расшифровка расходов по видам работ", () => {
+  it("сохраняет копейки расходов и разницы в строках проекта и видов работ", () => {
+    const cells = (a: number, b: number) => renderToStaticMarkup(createElement(CashflowComparisonCells, {
+      a, b, difference: b - a, expense: true,
+    })).replace(/<[^>]*>/g, " ").trim().split(/ +/);
+    expect(cells(0, 100.49)).toEqual(["0", "100,49", "+100,49"]);
+    expect(cells(0, 200.98)).toEqual(["0", "200,98", "+200,98"]);
+    expect(cells(100, 100.01)).toEqual(["100", "100,01", "+0,01"]);
+  });
+
+  it("для нового проекта при фильтрации берёт ноль расходов только при доступном периоде", () => {
+    const a = buildCashflowChartData({ Project: [] }, range, asOfA, true);
+    const b = buildCashflowChartData({
+      Project: [tables.Project[0]],
+      Work: ["x", "y"].map((workTypeId) => ({ ...tables.Work[0], workTypeId, amount: 100.49 })),
+    }, range, asOfB, true);
+    for (const [left, right] of [[a, b], [b, a]]) {
+      const all = compareCashflowPeriod(left, right, period);
+      const filtered = compareCashflowPeriod(left, right, period, "p");
+      expect(filtered.projects).toEqual(all.projects);
+      expect(filtered.a.expenseDP).toBe(all.a.expenseDP);
+      expect(filtered.b.expenseDP).toBe(all.b.expenseDP);
+      const row = filtered.projects[0];
+      expect(row.difference).toBe(left === a ? 200.98 : -200.98);
+      expect(row.workTypes.reduce((total, t) => total + t.difference!, 0)).toBe(row.difference);
+    }
+    const missing = compareCashflowPeriod({ ...a, weeks: [] }, b, period, "p");
+    expect(missing.a.expenseDP).toBeNull();
+    expect(missing.projects[0].difference).toBeNull();
+    expect(missing.projects[0].workTypes[0].difference).toBeNull();
+  });
+
   it("за прошлые недели периода берёт только оплаченные работы во всех строках, сохраняя отдельное сравнение недели", () => {
     const plannedPayAt = "2026-06-03T08:00:00Z";
     const input = {
