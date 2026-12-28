@@ -27,6 +27,20 @@ function breakdown(values: Map<string, number>, types: WorkType[], common: Segme
   if (unknown > 0) segments.push({ id: "unknown", name: "Вид работ пока неизвестен", amount: unknown, kind: "unknown" });
   segments.push(...common.filter((item) => item.amount > 0));
   const total = segments.reduce((sum, s) => sum + s.amount, 0);
+  // Group only the legend. Keep each sector and its tooltip independently accessible.
+  const small = segments.filter((s) => s.kind === "type" && s.amount * 1000 < total);
+  const smallIds = small.map((s) => s.id);
+  const legend = small.length ? segments.flatMap((s) => {
+    if (s === small[0]) return [{
+      id: "small", kind: s.kind, name: "<0,1%: " + small.map((item) => item.name).join(", "),
+      amount: small.reduce((sum, item) => sum + item.amount, 0),
+    }];
+    return small.includes(s) ? [] : [s];
+  }) : null;
+  return { empty, segments: roundShares(segments, total), legend: legend && roundShares(legend, total), smallIds };
+}
+
+function roundShares(segments: Segment[], total: number) {
   // Round to tenths while keeping the displayed sum exactly 100%.
   const parts = segments.map((s, index) => {
     const share = s.amount / total * 1000;
@@ -34,7 +48,7 @@ function breakdown(values: Map<string, number>, types: WorkType[], common: Segme
   });
   const missing = 1000 - parts.reduce((sum, p) => sum + p.units, 0);
   for (const part of [...parts].sort((a, b) => b.remainder - a.remainder).slice(0, missing)) part.units++;
-  return { empty, segments: segments.map((s, i) => ({ ...s, percent: parts[i].units / 10 })) };
+  return segments.map((s, i) => ({ ...s, percent: parts[i].units / 10 }));
 }
 
 export function calculateCabinetExpenses(tables: Inputs, types: WorkType[], ids: Set<string>, year: number, now: Date, staff: boolean) {

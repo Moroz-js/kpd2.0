@@ -8,7 +8,7 @@ import type { CompanyCabinetData } from "@/lib/services/company-cabinet";
 import { CabinetSection, cabinetMoney } from "./ui";
 
 const colors = ["#2563eb", "#0d9488", "#ea8a28", "#8b5cf6", "#d94676", "#0891b2", "#65a30d", "#db563c"];
-const percent = (n: number) => n.toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + "%";
+const percent = (n: number) => n === 0 ? "<0,1%" : n.toLocaleString("ru-RU", { maximumFractionDigits: 1 }) + "%";
 
 export function CabinetExpenses({ expenses, staff }: {
   expenses: NonNullable<CompanyCabinetData["expenses"]>; staff: boolean;
@@ -18,13 +18,16 @@ export function CabinetExpenses({ expenses, staff }: {
   const pie = useRef<HTMLDivElement>(null);
   const tooltipId = useId();
   const { rub } = cabinetMoney(staff);
-  const { segments, empty } = expenses[mode];
-  const common = segments.filter((s) => s.kind === "common");
-  const hovered = segments.find((s) => s.id === active?.id);
+  const { segments, empty, legend, smallIds } = expenses[mode];
+  const rows = legend ?? segments;
+  const common = rows.filter((s) => s.kind === "common");
+  const hovered = rows.find((s) => s.id === active?.id) ?? segments.find((s) => s.id === active?.id);
+  const activeRow = active && smallIds.includes(active.id) ? "small" : active?.id;
+  const highlighted = (id: string) => id === active?.id || (active?.id === "small" && smallIds.includes(id));
   const color = (s: typeof segments[number], index: number) => s.kind === "unknown" ? "#a3a3a3"
-    : s.kind === "common" ? "hsl(215 9% " + (32 + 46 * common.indexOf(s) / common.length) + "%)"
+    : s.kind === "common" ? "hsl(215 9% " + (32 + 46 * common.findIndex((row) => row.id === s.id) / common.length) + "%)"
     : colors[index] ?? "hsl(" + (index * 137.5 % 360) + " 56% 49%)";
-  const highlight = (index: number, anchor: Tooltip.Positioner.Props["anchor"]) => setActive({ id: segments[index].id, anchor });
+  const highlight = (id: string, anchor: Tooltip.Positioner.Props["anchor"]) => setActive({ id, anchor });
   function highlightSector(index: number, point: { clientX: number; clientY: number }) {
     // Recharts replaces sector paths on hover. Anchor to a point in the stable chart container.
     const container = pie.current;
@@ -32,7 +35,7 @@ export function CabinetExpenses({ expenses, staff }: {
     const rect = container.getBoundingClientRect();
     const x = point.clientX - rect.left;
     const y = point.clientY - rect.top;
-    highlight(index, {
+    highlight(segments[index].id, {
       contextElement: container,
       getBoundingClientRect() {
         const { left, top } = container.getBoundingClientRect();
@@ -41,6 +44,16 @@ export function CabinetExpenses({ expenses, staff }: {
     });
   }
   const clear = () => setActive(undefined);
+  function renderRow(s: typeof rows[number], index: number) {
+    return <button key={s.id} type="button" aria-describedby={activeRow === s.id ? tooltipId : undefined}
+      onFocus={(e) => highlight(s.id, e.currentTarget)} onBlur={clear}
+      onMouseEnter={(e) => highlight(s.id, e.currentTarget)} onMouseLeave={clear}
+      onClick={(e) => highlight(s.id, e.currentTarget)} onKeyDown={(e) => { if (e.key === "Escape") clear(); }}
+      className={cn("flex w-full items-center gap-2 rounded px-2 py-1 text-left", s.kind === "common" && "pl-5", activeRow === s.id && "bg-blue-50")}>
+      <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: color(s, index) }} />
+      <span className="min-w-0 flex-1 wrap-anywhere">{s.name}</span><span className="tabular-nums">{percent(s.percent)}</span>
+    </button>;
+  }
   const toggle = <div className="inline-flex overflow-hidden rounded-md border bg-white">
     {(["plan", "fact"] as const).map((key) => <button type="button" key={key} aria-pressed={mode === key}
       className={cn("px-3 py-1 text-xs font-medium text-neutral-700", mode === key && "bg-neutral-900 text-white")}
@@ -59,33 +72,26 @@ export function CabinetExpenses({ expenses, staff }: {
                 highlightSector(i, event.changedTouches[0]);
               }}
               isAnimationActive={false}>
-              {segments.map((s, i) => <Cell key={s.id} fill={color(s, i)} fillOpacity={!hovered || hovered === s ? 1 : 0.25}
-                className={cn("origin-center cursor-pointer motion-safe:transition-transform", hovered === s && "scale-[1.04]")} />)}
+              {segments.map((s, i) => <Cell key={s.id} fill={color(s, i)} fillOpacity={!hovered || highlighted(s.id) ? 1 : 0.25}
+                className={cn("origin-center cursor-pointer motion-safe:transition-transform", highlighted(s.id) && "scale-[1.04]")} />)}
             </Pie>
           </PieChart> : <span className="text-neutral-500">Нет расходов</span>}
         </div>
         <div className="grid min-w-0 gap-4 min-[850px]:grid-cols-[minmax(0,4fr)_minmax(0,3fr)]">
           <div>
-            {segments.map((s, i) => <div key={s.id}>
-              {s === common[0] && <div className="mt-2 flex justify-between gap-2 border-t px-2 py-2 font-medium">
-                Общепроектные расходы <span>{percent(common.reduce((sum, row) => sum + row.percent, 0))}</span>
-              </div>}
-              <button type="button" aria-describedby={active?.id === s.id ? tooltipId : undefined}
-                onFocus={(e) => highlight(i, e.currentTarget)} onBlur={clear}
-                onMouseEnter={(e) => highlight(i, e.currentTarget)} onMouseLeave={clear}
-                onClick={(e) => highlight(i, e.currentTarget)} onKeyDown={(e) => { if (e.key === "Escape") clear(); }}
-                className={cn("flex w-full items-center gap-2 rounded px-2 py-1 text-left", s.kind === "common" && "pl-5", s === hovered && "bg-blue-50")}>
-                <span className="size-2.5 shrink-0 rounded-sm" style={{ backgroundColor: color(s, i) }} />
-                <span className="min-w-0 flex-1 wrap-anywhere">{s.name}</span><span className="tabular-nums">{percent(s.percent)}</span>
-              </button>
-            </div>)}
+            {rows.filter((s) => s.kind !== "common").map(renderRow)}
           </div>
-          <div className="text-neutral-400">
+          {staff ? <div>
+            {common.length > 0 && <div className="flex justify-between gap-2 border-t px-2 py-2 font-medium">
+              Общепроектные расходы <span>{percent(common.reduce((sum, row) => sum + row.percent, 0))}</span>
+            </div>}
+            {common.map(renderRow)}
+          </div> : <div className="text-neutral-600">
             {empty.map((name) => <div key={name} className="flex items-center gap-2 px-2 py-1">
               <span className="size-2.5 shrink-0 rounded-sm border" />
               <span className="min-w-0 flex-1 wrap-anywhere">{name}</span><span>—</span>
             </div>)}
-          </div>
+          </div>}
         </div>
       </div>
     </CabinetSection>

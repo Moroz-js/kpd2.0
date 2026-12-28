@@ -34,6 +34,21 @@ describe("KD-412 — расходы по проектам компании", () 
     expect(plan.segments.reduce((sum, row) => sum + row.percent, 0)).toBeCloseTo(100);
     expect(plan.empty).toEqual(["Текст"]);
   });
+  it("объединяет в списке только доли строго меньше 0,1% до округления", () => {
+    const kinds = [...types, { id: "edge", name: "Граница", showInCabinet: false }];
+    const input = { ...tables, otherExpenses: [], planLines: [], works: [
+      work("a", 9973), { ...work("a", 10), workTypeId: "edge" },
+      { ...work("a", 9), workTypeId: "video" }, { ...work("a", 8), workTypeId: "text" },
+    ] };
+    for (const mode of ["plan", "fact"] as const) {
+      const data = calculateCabinetExpenses(input, kinds, new Set(["a"]), 2026, now, false)[mode];
+      expect(data.segments).toHaveLength(4);
+      expect(data.legend?.map((row) => row.name)).toEqual(["Дизайн", "Граница", "<0,1%: Видео, Текст"]);
+      expect(data.legend?.at(-1)).toMatchObject({ amount: 17, percent: 0.2 });
+      expect(data.legend?.reduce((sum, row) => sum + row.percent, 0)).toBeCloseTo(100);
+    }
+  });
+
   it("распределяет общие суммы по всем получателям до фильтра, исключает из гостевых данных", () => {
     const staff = calculateCabinetExpenses(tables, types, new Set(["a"]), 2026, now, true);
     expect(staff.fact.segments.at(-1)).toMatchObject({ name: "Офис", kind: "common", amount: 50 });
