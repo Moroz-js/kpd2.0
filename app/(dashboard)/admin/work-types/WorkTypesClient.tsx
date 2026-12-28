@@ -191,6 +191,7 @@ export function WorkTypesClient() {
     return list;
   }, [data, segmentFilter, statusFilter, projectTypeFilter, sourceFilter, usageFilter, visibility, sort]);
 
+  // «Да» и «Нет» доступны всегда. Пустая выборка по видимости не должна сбрасывать другие фильтры.
   const compatibleValues = useCompatibleFilterOptions(data, [
     {
       key: "segment",
@@ -219,13 +220,6 @@ export function WorkTypesClient() {
       setValue: setStatusFilter,
       matches: (row, value) => !value.length || value.includes(row.status),
       values: (row) => [row.status],
-    },
-    {
-      key: "cabinet",
-      value: visibility,
-      setValue: setVisibility,
-      matches: (row, value) => !value.length || value.includes(String(row.showInCabinet)),
-      values: (row) => [String(row.showInCabinet)],
     },
     {
       key: "usage",
