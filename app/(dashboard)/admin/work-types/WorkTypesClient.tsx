@@ -54,6 +54,29 @@ const SOURCE_LABEL: Record<string, string> = {
 export function WorkTypesClient() {
   const { data, isLoading, mutate } = useSWR<Row[]>("/api/work-types", fetcher);
 
+  const [savingVisibility, setSavingVisibility] = React.useState(new Set<string>());
+
+  async function updateVisibility(id: string, showInCabinet: boolean) {
+    setSavingVisibility((ids) => new Set(ids).add(id));
+    try {
+      const response = await fetch(`/api/work-types/${id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ showInCabinet }),
+      });
+      if (!response.ok) throw new Error();
+      await mutate((rows) => rows?.map((row) => row.id === id ? { ...row, showInCabinet } : row), false);
+    } catch {
+      toast.error("Не удалось изменить отображение вида работ у клиента");
+    } finally {
+      setSavingVisibility((ids) => {
+        const next = new Set(ids);
+        next.delete(id);
+        return next;
+      });
+    }
+  }
+
   const [segmentFilter, setSegmentFilter] = React.useState<string[]>([]);
   const [projectTypeFilter, setProjectTypeFilter] = React.useState<string[]>([]);
   const [sourceFilter, setSourceFilter] = React.useState<string[]>([]);
@@ -328,10 +351,14 @@ export function WorkTypesClient() {
                   <TableCell className={compactCell}>
                     <StatusBadge dict={ENTITY_STATUSES} value={r.status} />
                   </TableCell>
-                  <TableCell className={compactCell}>{r.showInCabinet ? "Да" : "Нет"}</TableCell>
+                  <TableCell className={compactCell}>
+                    <input type="checkbox" aria-label={`Отображается у клиента: ${r.name}`}
+                      checked={r.showInCabinet} disabled={savingVisibility.has(r.id)}
+                      onChange={(e) => void updateVisibility(r.id, e.target.checked)} />
+                  </TableCell>
                   <TableCell className={stickyActionsCell}>
                     <div className={stickyActionsInner}>
-                      <Button size="sm" variant="ghost" onClick={() => setEditing(r)} title="Редактировать">
+                      <Button size="sm" variant="ghost" disabled={savingVisibility.has(r.id)} onClick={() => setEditing(r)} title="Редактировать">
                         <Pencil className="h-3.5 w-3.5" />
                       </Button>
                       {r.status === "active" ? (
