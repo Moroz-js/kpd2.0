@@ -122,7 +122,7 @@ export function ChargeLinkDialog({
         <Input
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          placeholder="Поиск по номеру, счёту, проекту или назначению"
+          placeholder="Поиск по номеру, счёту, проекту или комментарию"
           autoFocus
         />
 
