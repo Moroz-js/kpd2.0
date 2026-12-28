@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
+import { copyCabinetField } from "./copy";
 import { Copy, Pencil, Plus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -187,6 +188,7 @@ export function CabinetProjects({ data, settings, save, pending }: { data: Compa
 export function CabinetAccess({ settings, save, pending }: { settings: CabinetSettings; save: SaveCabinet; pending: boolean }) {
   const [open, setOpen] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
+  const passwordRef = useRef<HTMLInputElement>(null);
   const [credential, setCredential] = useState<{ name: string; password: string } | null>(null);
   return <>
     <CabinetSection title="Гости" action={<AddButton onClick={() => setOpen(true)}>Добавить гостя</AddButton>}>
@@ -229,12 +231,10 @@ export function CabinetAccess({ settings, save, pending }: { settings: CabinetSe
     {credential && <Dialog open onOpenChange={(visible) => !visible && setCredential(null)}>
       <DialogContent>
         <DialogHeader><DialogTitle>Пароль для {credential.name}</DialogTitle><DialogDescription>Передайте его гостю.</DialogDescription></DialogHeader>
-        <Input aria-label="Пароль гостя" readOnly autoComplete="off" value={credential.password} className="font-mono" />
+        <Input ref={passwordRef} aria-label="Пароль гостя" readOnly autoComplete="off" value={credential.password} className="font-mono" />
         <DialogFooter><Button type="button" onClick={async () => {
-          try {
-            await navigator.clipboard.writeText(credential.password);
-            toast.success("Пароль скопирован");
-          } catch { toast.error("Не удалось скопировать пароль"); }
+          if (passwordRef.current && await copyCabinetField(passwordRef.current)) toast.success("Пароль скопирован");
+          else toast.error("Пароль выделен. Скопируйте его вручную.");
         }}><Copy />Скопировать</Button></DialogFooter>
       </DialogContent>
     </Dialog>}

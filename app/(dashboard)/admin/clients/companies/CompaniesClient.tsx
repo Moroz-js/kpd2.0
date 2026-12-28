@@ -1,6 +1,7 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
+import { copyCabinetField } from "@/components/company-cabinet/copy";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Archive, ArchiveRestore, Pencil, Plus } from "lucide-react";
@@ -132,6 +133,7 @@ function CompanyDialog({ row, onClose, onSave }: { row: Row | null; onClose: () 
   const [name, setName] = useState(row?.name ?? "");
   const [slug, setSlug] = useState(row?.slug ?? "");
   const origin = window.location.hostname.endsWith(".vercel.app") ? window.location.origin : "https://kpd.kpd.moscow";
+  const urlRef = useRef<HTMLInputElement>(null);
   const url = origin + "/" + slug;
   const [pending, setPending] = useState(false);
   return (
@@ -152,10 +154,11 @@ function CompanyDialog({ row, onClose, onSave }: { row: Row | null; onClose: () 
             <Input id="company-slug" value={slug} onChange={(e) => setSlug(e.target.value.toLowerCase())}
               maxLength={200} pattern="[a-z0-9\-]+" title="Латинские буквы, цифры и дефис" placeholder="nornickel" required />
             <div className="flex items-center gap-2">
-              <span className="min-w-0 flex-1 break-all text-xs text-neutral-500">{url.slice(8)}</span>
+              <input ref={urlRef} readOnly aria-label="Ссылка на кабинет" value={url}
+                className="min-w-0 flex-1 text-xs text-neutral-500" />
               <Button type="button" size="sm" variant="outline" disabled={!slug} onClick={async () => {
-                try { await navigator.clipboard.writeText(url); toast.success("Ссылка скопирована"); }
-                catch { toast.error("Не удалось скопировать ссылку"); }
+                if (urlRef.current && await copyCabinetField(urlRef.current)) toast.success("Ссылка скопирована");
+                else toast.error("Ссылка выделена. Скопируйте её вручную.");
               }}>Скопировать ссылку</Button>
             </div>
           </div>
