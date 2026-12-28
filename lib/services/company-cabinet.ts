@@ -1,3 +1,4 @@
+import { isCommonExpenseClient } from "@/lib/common-expenses.mjs";
 import { cabinetExpenses } from "./cabinet-expenses";
 import { documentFields } from "@/lib/documents";
 import { prisma } from "@/lib/db";
@@ -21,7 +22,7 @@ export async function readCompanyCabinet(
     where: { id: companyId, ...(audience === "guest" && { status: "active" }) },
     select: {
       id: true, name: true,
-      clients: { select: { company: true, department: true } },
+      clients: { select: { id: true, company: true, department: true } },
       plans: { select: { year: true, amount: true }, orderBy: { year: "asc" } },
     },
   });
@@ -44,7 +45,7 @@ export async function readCompanyCabinet(
     prisma.project.findMany({
       where: projectScope,
       select: {
-        id: true, name: true, number: true, shortName: true, status: true,
+        id: true, clientId: true, name: true, number: true, shortName: true, status: true,
         companyGroups: { where: { companyId }, select: { groupId: true } },
       },
     }),
@@ -108,9 +109,13 @@ export async function readCompanyCabinet(
   const preferredInvoiceYear = invoiceYears.includes(requestedYear) ? requestedYear : yearWithCharges ?? preferredPlan?.year;
   const year = (tab === "invoices" ? preferredInvoiceYear : preferredPlan?.year ?? yearWithCharges) ?? null;
   const undatedYear = latestPlan?.year ?? yearWithCharges ?? null;
+  // Guest expense queries are scoped to the selected projects and don't load the allocation catalog.
+  const commonClients = new Set(company.clients.filter(isCommonExpenseClient).map((c) => c.id));
+  const expenseIds = isStaff || !commonClients.size ? ids
+    : new Set([...ids].filter((id) => !commonClients.has(projectIndex.get(id)!.clientId ?? "")));
   const [workTypes, expenses] = await Promise.all([
     year === null ? new Map<string, Set<string>>() : listIssuedWorkTypes(projectScope, year),
-    year !== null && tab === "summary" ? cabinetExpenses(ids, year, now, isStaff) : null,
+    year !== null && tab === "summary" ? cabinetExpenses(expenseIds, year, now, isStaff) : null,
   ]);
   const inSummary = (row: typeof normalizedCharges[number]) =>
     ids.has(row.projectId) && (!groupFilter || row.groupId === groupFilter);

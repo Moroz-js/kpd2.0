@@ -53,7 +53,18 @@ function roundShares(segments: Segment[], total: number) {
 
 export function calculateCabinetExpenses(tables: Inputs, types: WorkType[], ids: Set<string>, year: number, now: Date, staff: boolean) {
   const fact = new Map<string, number>(), plan = new Map<string, number>();
-  const add = (map: Map<string, number>, id: string, amount: number) => map.set(id, (map.get(id) ?? 0) + amount);
+  // A selected source contributes its own amount once, never as an ordinary work type.
+  const direct = new Map(tables.commonExpenseSources.filter((s) => ids.has(s.id))
+    .map((s) => [s.id, { name: s.shortName, fact: 0, plan: 0 }]));
+  function add(mode: "fact" | "plan", row: { projectId: string; workTypeId: string; amount: number }) {
+    const source = direct.get(row.projectId);
+    if (source) {
+      if (staff) source[mode] += row.amount;
+      return;
+    }
+    const map = mode === "fact" ? fact : plan;
+    map.set(row.workTypeId, (map.get(row.workTypeId) ?? 0) + row.amount);
+  }
   const today = moscowDateKey(now);
   const firstPlan = firstEditableSpendingPlanWeek(year, now) ?? weeksInYear(year) + 1;
   const throughToday = (row: Inputs["works"][number]) => {
@@ -66,13 +77,13 @@ export function calculateCabinetExpenses(tables: Inputs, types: WorkType[], ids:
       if (!ids.has(row.projectId)) continue;
       const period = cashflowPaymentWeek(row.paidAt, row.plannedPayAt);
       if (period?.year !== year) continue;
-      if (throughToday(row)) add(fact, row.workTypeId, row.amount);
-      if (period.week < firstPlan) add(plan, row.workTypeId, row.amount);
+      if (throughToday(row)) add("fact", row);
+      if (period.week < firstPlan) add("plan", row);
     }
   }
   for (const row of tables.planLines) {
     if (row.year === year && row.week >= firstPlan && row.week <= weeksInYear(year) && ids.has(row.projectId)) {
-      add(plan, row.workTypeId, row.amount);
+      add("plan", row);
     }
   }
 
@@ -81,9 +92,10 @@ export function calculateCabinetExpenses(tables: Inputs, types: WorkType[], ids:
     // Allocate across all eligible projects before selecting this company's shares.
     const allocation = buildCommonExpenseAllocation({ ...tables, works: tables.works.filter(throughToday),
       otherExpenses: tables.otherExpenses.filter(throughToday) }, now);
-    const sums = new Map<string, { name: string; fact: number; plan: number }>();
+    const sums = new Map(direct);
     for (const id of ids) {
       for (const source of projectCommonExpenseRows(allocation, id, year)) {
+        if (direct.has(source.id)) continue;
         const sum = sums.get(source.id) ?? { name: source.name, fact: 0, plan: 0 };
         sum.fact += source.estimate.reduce((a, b) => a + b, 0);
         sum.plan += source.plan.reduce((a, b) => a + b, 0);

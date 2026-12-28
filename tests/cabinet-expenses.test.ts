@@ -49,6 +49,24 @@ describe("KD-412 — расходы по проектам компании", () 
     }
   });
 
+  it("скрывает собственный источник общих расходов у гостя и показывает его сотруднику один раз", () => {
+    const input = { ...tables, planLines: [...tables.planLines,
+      { ...tables.planLines[1], projectId: "office", amount: 50 },
+    ] };
+    const selected = new Set(["office"]);
+    const guest = calculateCabinetExpenses(input, types, selected, 2026, now, false);
+    const staff = calculateCabinetExpenses(input, types, selected, 2026, now, true);
+    for (const mode of ["fact", "plan"] as const) {
+      expect(guest[mode].segments).toEqual([]);
+      expect(staff[mode].segments).toEqual([{
+        id: "office", name: "Офис", kind: "common", amount: mode === "fact" ? 100 : 150, percent: 100,
+      }]);
+      const mixed = calculateCabinetExpenses(input, types, new Set(["office", "a"]), 2026, now, true);
+      expect(mixed[mode].segments.filter((s) => s.kind === "common").map((s) => s.amount))
+        .toEqual([mode === "fact" ? 100 : 150]);
+    }
+  });
+
   it("распределяет общие суммы по всем получателям до фильтра, исключает из гостевых данных", () => {
     const staff = calculateCabinetExpenses(tables, types, new Set(["a"]), 2026, now, true);
     expect(staff.fact.segments.at(-1)).toMatchObject({ name: "Офис", kind: "common", amount: 50 });
