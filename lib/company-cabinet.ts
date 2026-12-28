@@ -93,6 +93,16 @@ export function cabinetTotals(months: CabinetMonth[], actualMonths: number) {
   return { plan: planH1 + planH2, fact: factH1 + factH2, planH1, planH2, factH1, factH2 };
 }
 
+export function cabinetRunningTotal(months: CabinetMonth[], actualMonths: number) {
+  let plan = 0;
+  let paid = 0;
+  return months.map((m, i) => {
+    plan += m.plan;
+    paid += m.paid;
+    return i < actualMonths ? paid : plan;
+  });
+}
+
 // Annual and half-year facts include payments already made this month.
 // The monthly columns and the trend switch to the plan at the start of this month.
 export function pastMonthCount(year: number, currentMonth: string) {

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   actualMonthCount, buildCabinetTrend, buildCabinetYear, cabinetMonthAmount, pastMonthCount, cabinetTab,
-  cabinetTotals, defaultChargeMonth, resolveChargePlacement, type CabinetCharge,
+  cabinetRunningTotal, cabinetTotals, defaultChargeMonth, resolveChargePlacement, type CabinetCharge,
 } from "@/lib/company-cabinet";
 
 const groups = [{ id: "core", included: true }, { id: "excluded", included: false }];
@@ -53,6 +53,14 @@ describe("сводка кабинета", () => {
     expect(excluded[6]).toEqual({ count: 1, plan: 1000, paid: 1000 });
     expect(groupRows.get("core")?.months[0]).toEqual({ count: 2, plan: 120, paid: 100 });
     expect(cabinetTotals(buildCabinetYear(2027, groups, charges).main, 0)).toMatchObject({ plan: 400, fact: 0 });
+  });
+
+  it("восстанавливает накопительный итог основного блока, включая месяцы без оплат", () => {
+    const { main } = buildCabinetYear(2026, groups, [
+      charge(10300000, "2026-01"), charge(6600000, "2026-02"), charge(12000, "2026-02", "paid", "excluded"),
+      charge(5000, "2026-02", "planned"), charge(1000, "2026-04", "planned"),
+    ]);
+    expect(cabinetRunningTotal(main, 3).slice(0, 4)).toEqual([10300000, 16900000, 16900000, 16906000]);
   });
 
   it("включает начисления без группы в основной блок до назначения группы", () => {

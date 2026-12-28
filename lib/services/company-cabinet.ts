@@ -88,8 +88,7 @@ export async function readCompanyCabinet(
   const ids = new Set(projectFilter ? [projectFilter.id] : summaryProjects.map((p) => p.id));
   const selectedGroups = groups.filter((g) => (!groupFilter || g.id === groupFilter)
     && (!projectFilter || memberships.get(projectFilter.id)?.has(g.id)));
-  // Empty ID is a display-only group. Keep unassigned projects visible when
-  // rendering group rows without the old aggregate “Основной блок” row.
+  // Empty ID keeps unassigned projects visible inside the main block.
   if (tab === "summary" && !groupFilter && projects.some((p) => ids.has(p.id) && !p.companyGroups.length)) {
     selectedGroups.push({ id: "", name: "Без группы", included: true, fixed: false, customer: null, department: null });
   }
