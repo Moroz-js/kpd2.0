@@ -141,14 +141,14 @@ export function CashflowPeriodComparison({ weeks, current, seriesA, seriesB, pro
                         <Link href={chargesHref} prefetch={false} onNavigate={onClose} className={linkClass}>{label}</Link>
                       ) : label}
                     </th>
-                    <CashflowComparisonCells a={a[key]} b={b[key]} difference={cashflowDifference(a[key], b[key])} expense={key === "expenseDP"} />
+                    <CashflowComparisonCells a={a[key]} b={b[key]} difference={cashflowDifference(a[key], b[key])} expense={key === "expenseDP"} wholeRubles />
                   </tr>
                 </Fragment>
               ))}
             </thead>
             {expanded && (
               <tbody>
-                {projects.map((project) => <ComparisonProjectRow key={project.id} project={project} query={query} onClose={onClose} />)}
+                {projects.map((project) => <ComparisonProjectRow key={project.id} project={project} query={query} onClose={onClose} wholeRubles />)}
                 {projects.length === 0 && (
                   <tr><td colSpan={4} className="px-2 py-3 text-center text-muted-foreground">Нет расходов за выбранный период</td></tr>
                 )}

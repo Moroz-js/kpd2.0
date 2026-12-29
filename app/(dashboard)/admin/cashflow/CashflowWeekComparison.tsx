@@ -47,15 +47,17 @@ function readAmount(amounts: CashflowWeekAmounts | undefined, metric: keyof Cash
   return value != null && Number.isFinite(value) ? value : null;
 }
 
-export function CashflowComparisonCells({ a, b, difference, expense = false }: {
+export function CashflowComparisonCells({ a, b, difference, expense = false, wholeRubles = false }: {
   a: number | null;
   b: number | null;
   difference: number | null;
   expense?: boolean;
+  wholeRubles?: boolean;
 }) {
+  const showKopecks = expense && !wholeRubles;
   const format = (amount: number | null) =>
-    expense && amount !== null && !Number.isInteger(amount) ? formatMoney(amount) : formatMoneyWhole(amount);
-  const roundedToZero = difference !== null && Math.abs(difference) < (expense ? 0.005 : 0.5);
+    showKopecks && amount !== null && !Number.isInteger(amount) ? formatMoney(amount) : formatMoneyWhole(amount);
+  const roundedToZero = difference !== null && Math.abs(difference) < (showKopecks ? 0.005 : 0.5);
   const worse = !roundedToZero && difference !== null && (expense ? difference > 0 : difference < 0);
   const sign = !roundedToZero && difference !== null && difference > 0 ? "+" : "";
   const cell = "whitespace-nowrap px-2 py-2 text-right tabular-nums";
@@ -70,7 +72,8 @@ export function CashflowComparisonCells({ a, b, difference, expense = false }: {
   );
 }
 
-export function ComparisonProjectRow({ project, query, onClose }: {
+export function ComparisonProjectRow({ project, query, onClose, wholeRubles }: {
+  wholeRubles?: boolean;
   project: ReturnType<typeof compareWorkTypes>[number] & { workTypes: ReturnType<typeof compareWorkTypes> };
   query: Record<string, string>;
   onClose: () => void;
@@ -90,11 +93,11 @@ export function ComparisonProjectRow({ project, query, onClose }: {
             className="underline underline-offset-2 hover:text-blue-700">{name}</Link>
         </div>
       </th>
-      <CashflowComparisonCells a={expenseA} b={expenseB} difference={difference} expense />
+      <CashflowComparisonCells a={expenseA} b={expenseB} difference={difference} expense wholeRubles={wholeRubles} />
     </tr>
     {expanded && workTypes.map((type) => <tr key={type.id} className="border-b bg-neutral-50 text-xs">
       <th scope="row" className="py-1.5 pl-14 pr-2 text-left font-normal">{type.name}</th>
-      <CashflowComparisonCells a={type.expenseA} b={type.expenseB} difference={type.difference} expense />
+      <CashflowComparisonCells a={type.expenseA} b={type.expenseB} difference={type.difference} expense wholeRubles={wholeRubles} />
     </tr>)}
   </>;
 }

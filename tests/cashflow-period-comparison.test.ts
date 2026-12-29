@@ -94,7 +94,18 @@ describe("KD-405 — период кэшфлоу", () => {
 });
 
 describe("KD-409 — расшифровка расходов по видам работ", () => {
-  it("сохраняет копейки расходов и разницы в строках проекта и видов работ", () => {
+  it("показывает расходы и разницу за период в целых рублях без знака у нулевой разницы", () => {
+    const cells = (a: number, b: number) => renderToStaticMarkup(createElement(CashflowComparisonCells, {
+      a, b, difference: b - a, expense: true, wholeRubles: true,
+    })).replace(/<[^>]*>/g, " ").trim().split(/ +/);
+    expect(cells(0, 100.49)).toEqual(["0", "100", "+100"]);
+    expect(cells(0, 100.50)).toEqual(["0", "101", "+101"]);
+    expect(cells(200.98, 100)).toEqual(["201", "100", "-101"]);
+    expect(cells(100, 100.01)).toEqual(["100", "100", "0"]);
+    expect(cells(100.01, 100)).toEqual(["100", "100", "0"]);
+  });
+
+  it("сохраняет копейки расходов и разницы в отдельном сравнении недели", () => {
     const cells = (a: number, b: number) => renderToStaticMarkup(createElement(CashflowComparisonCells, {
       a, b, difference: b - a, expense: true,
     })).replace(/<[^>]*>/g, " ").trim().split(/ +/);
