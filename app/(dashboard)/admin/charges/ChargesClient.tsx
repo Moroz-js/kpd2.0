@@ -41,6 +41,7 @@ import {
 import { PageHeader } from "@/components/ui-custom/PageHeader";
 import { OverduePaymentSummary } from "@/components/ui-custom/OverduePaymentSummary";
 import { FilterResetButton } from "@/components/ui-custom/FilterResetButton";
+import { BusinessDocuments, DocumentCount } from "@/components/BusinessDocuments";
 import { EntityActivityHistory } from "@/components/ui-custom/EntityActivityHistory";
 import { RowSelectCheckbox } from "@/components/ui-custom/RowSelectCheckbox";
 import { SortableHead } from "@/components/ui-custom/SortableHead";
@@ -58,7 +59,7 @@ import {
 const ACTIONS_COL_WIDTH = 96;
 /** table-fixed: фиксированные ширины, иначе текст залезает под sticky-действия */
 const CHARGES_COL_WIDTHS = [
-  48, 140, 100, 128, 148, 168, 112, 84, 84, 84, 84, 72, 60, 84, 192, 100, 100, 168, ACTIONS_COL_WIDTH,
+  48, 140, 100, 128, 148, 168, 112, 84, 84, 84, 84, 72, 60, 84, 192, 100, 100, 168, 116, ACTIONS_COL_WIDTH,
 ] as const;
 const CHARGES_TABLE_MIN_WIDTH = CHARGES_COL_WIDTHS.reduce((s, w) => s + w, 0);
 
@@ -112,6 +113,7 @@ type Order = {
 };
 
 type Charge = {
+  _count: { attachments: number };
   id: string;
   chargeNumber: string;
   bankAccountId: string | null; bankAccount: BankAccount | null;
@@ -280,10 +282,6 @@ function InlineDateCell({ value, onSave, highlight }: { value: string; onSave: (
   const [editing, setEditing] = useState(false);
   const [v, setV] = useState(value);
 
-  useEffect(() => {
-    if (!editing) setV(value);
-  }, [value, editing]);
-
   function commit() {
     setEditing(false);
     onSave(v);
@@ -335,22 +333,18 @@ function InlinePurposeCell({ value, onSave }: { value: string; onSave: (v: strin
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(value);
 
-  useEffect(() => {
-    if (open) setDraft(value);
-  }, [open, value]);
-
   function handleSave() {
     setOpen(false);
     if (draft !== value) onSave(draft);
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={(next) => { if (next) setDraft(value); setOpen(next); }}>
       <PopoverTrigger
         render={
           <button
             type="button"
-            title={value || "Задать назначение платежа"}
+            title={value || "Задать комментарий"}
             className="inline-flex max-w-full rounded px-1 py-0.5 text-left text-xs text-neutral-600 hover:bg-neutral-100"
           />
         }
@@ -361,14 +355,14 @@ function InlinePurposeCell({ value, onSave }: { value: string; onSave: (v: strin
       </PopoverTrigger>
       <PopoverContent className="w-80 p-3" align="start" side="bottom">
         <div className="space-y-2">
-          <Label className="text-xs text-neutral-600">Назначение платежа</Label>
+          <Label className="text-xs text-neutral-600">Комментарий</Label>
           <Textarea
             autoFocus
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             rows={5}
             className="min-h-[120px] resize-y text-xs"
-            placeholder="Текст назначения..."
+            placeholder="Текст комментария..."
             onKeyDown={(e) => {
               if (e.key === "Escape") {
                 setDraft(value);
@@ -569,6 +563,7 @@ const ChargeTableRow = React.memo(function ChargeTableRow({
       <TableCell className={cn(compactCell, compactCellClip, cellRed(cellEmpty(row.invoiceNumber)), "whitespace-normal")}>
         {clipText(row.invoiceNumber || "—", row.invoiceNumber || undefined)}
       </TableCell>
+      <TableCell className={compactCell}><DocumentCount owner="charge" ownerId={row.id} number={row.chargeNumber} count={row._count?.attachments ?? 0} /></TableCell>
       <TableCell className={cn(stickyActionsCell, "w-[96px] min-w-[96px] max-w-[96px]", checked && "bg-blue-50")}>
         <div className={stickyActionsInner}>
           <button title="Дублировать" className="p-0.5 text-neutral-500 hover:text-neutral-800" onClick={() => onDuplicate(row)}>
@@ -695,18 +690,18 @@ export function ChargesClient({ bankAccounts: bankAccountsProp, orders }: Props)
     return r.json() as Promise<Charge[]>;
   }, []);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try { setRows(await fetchData()); } catch { toast.error("Не удалось загрузить данные"); }
-    finally { setLoading(false); }
-  }, [fetchData]);
-
   const silentLoad = useCallback(
     () => fetchData().then(setRows).catch(() => {}),
     [fetchData]
   );
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    let current = true;
+    fetchData().then((items) => { if (current) setRows(items); })
+      .catch(() => { if (current) toast.error("Не удалось загрузить данные"); })
+      .finally(() => { if (current) setLoading(false); });
+    return () => { current = false; };
+  }, [fetchData]);
 
   const filtered = rows.filter(r => {
     if (fBankAccount.length && (!r.bankAccountId || !fBankAccount.includes(r.bankAccountId))) return false;
@@ -933,11 +928,11 @@ export function ChargesClient({ bankAccounts: bankAccountsProp, orders }: Props)
     setRows(prev => prev.map(r => r.id === id ? { ...r, status } : r));
   }
 
-  async function patchInlineDate(
+  const onPatchDateCb = useCallback(async (
     id: string,
     field: "issuedPlanAt" | "issuedAt" | "paidPlanAt" | "paidAt",
     value: string
-  ) {
+  ) => {
     const row = rows.find((r) => r.id === id);
     const prev = row?.[field] ? row[field]!.slice(0, 10) : "";
     if (prev === value) return;
@@ -960,7 +955,7 @@ export function ChargesClient({ bankAccounts: bankAccountsProp, orders }: Props)
       toast.error("Не удалось изменить дату");
       silentLoad();
     }
-  }
+  }, [rows, silentLoad]);
 
   async function patchInlinePurpose(id: string, paymentPurpose: string) {
     const res = await fetch(`/api/charges/${id}`, {
@@ -968,11 +963,11 @@ export function ChargesClient({ bankAccounts: bankAccountsProp, orders }: Props)
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ paymentPurpose: paymentPurpose || null }),
     });
-    if (!res.ok) return toast.error("Не удалось изменить назначение");
+    if (!res.ok) return toast.error("Не удалось изменить комментарий");
     setRows(prev => prev.map(r => r.id === id ? { ...r, paymentPurpose: paymentPurpose || null } : r));
   }
 
-  async function patchInlineProbability(id: string, paymentProbability: string | null) {
+  const onPatchProbabilityCb = useCallback(async (id: string, paymentProbability: string | null) => {
     setRows(prev => prev.map(r => r.id === id ? { ...r, paymentProbability } : r));
     const res = await fetch(`/api/charges/${id}`, {
       method: "PATCH",
@@ -983,7 +978,7 @@ export function ChargesClient({ bankAccounts: bankAccountsProp, orders }: Props)
       toast.error("Не удалось изменить вероятность оплаты");
       silentLoad();
     }
-  }
+  }, [silentLoad]);
 
   async function handleBulkApply() {
     if (!bulkStatus) return toast.error("Выберите статус");
@@ -1043,17 +1038,7 @@ export function ChargesClient({ bankAccounts: bankAccountsProp, orders }: Props)
   );
   const onDeleteCb = useCallback((row: Charge) => setDeleteTarget(row), []);
   const onPatchStatusCb = useCallback((id: string, status: string) => patchInlineStatus(id, status), []);
-  const onPatchDateCb = useCallback(
-    (id: string, field: "issuedPlanAt" | "issuedAt" | "paidPlanAt" | "paidAt", value: string) =>
-      patchInlineDate(id, field, value),
-    []
-  );
   const onPatchPurposeCb = useCallback((id: string, purpose: string) => patchInlinePurpose(id, purpose), []);
-  const onPatchProbabilityCb = useCallback(
-    (id: string, probability: string | null) => patchInlineProbability(id, probability),
-    []
-  );
-
   const renderRow = React.useCallback(
     (index: number) => {
       if (flatItems) {
@@ -1068,7 +1053,7 @@ export function ChargesClient({ bankAccounts: bankAccountsProp, orders }: Props)
               sum={item.sum}
               collapsed={item.collapsed}
               onToggle={() => toggleGroup(item.key)}
-              colSpan={19}
+              colSpan={20}
               stickyFirstCell
             />
           );
@@ -1340,20 +1325,21 @@ export function ChargesClient({ bankAccounts: bankAccountsProp, orders }: Props)
                 </SortableHead>
                 <TableHead className={compactHead}>
                   <span className="flex items-center gap-1">
-                    Назначение
+                    Комментарий
                     <Pencil className="h-3 w-3 text-neutral-400" />
                   </span>
                 </TableHead>
                 <TableHead className={compactHead}>Номер заказа</TableHead>
                 <TableHead className={compactHead}>Номер начисления</TableHead>
                 <TableHead className={compactHead}>Номер счёта</TableHead>
+                <TableHead className={compactHead}>Документы</TableHead>
                 <TableHead className={stickyActionsHead} />
               </TableRow>
             </TableHeader>
             <VirtualizedTableBody
               scrollRef={scrollRef}
               rowCount={flatItems ? flatItems.length : visible.length}
-              colSpan={19}
+              colSpan={20}
               renderRow={renderRow}
             />
           </Table>
@@ -1422,19 +1408,6 @@ function ChargeFormDialog({
 
   const isEdit = !!initial;
 
-  const paidAtChangedRef = useRef(false);
-
-  // Авто-синхронизация статуса при изменении paidAt (не при открытии диалога)
-  useEffect(() => {
-    if (!paidAtChangedRef.current) { paidAtChangedRef.current = true; return; }
-    if (!paidAt) {
-      if (status === "paid") setStatus("to_pay");
-    } else {
-      setStatus("paid");
-    }
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paidAt]);
-
   async function handleSave() {
     if (!bankAccountId) {
       toast.error("Выберите счёт получения");
@@ -1476,7 +1449,6 @@ function ChargeFormDialog({
         body: JSON.stringify(payload),
       });
       if (!r.ok) { const d = await r.json(); throw new Error(d.error ?? "Ошибка"); }
-      const saved = await r.json();
       onSaved();
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Ошибка");
@@ -1583,20 +1555,26 @@ function ChargeFormDialog({
           {isEdit && (
             <div className="space-y-1.5 min-w-0">
               <Label>Оплачен — факт</Label>
-              <Input type="date" className="h-8 text-xs" value={paidAt} onChange={(e) => setPaidAt(e.target.value)} />
+              <Input type="date" className="h-8 text-xs" value={paidAt} onChange={(e) => {
+                const date = e.target.value;
+                setPaidAt(date);
+                if (date) setStatus("paid");
+                else if (status === "paid") setStatus("to_pay");
+              }} />
             </div>
           )}
           <div className="space-y-1.5 col-span-2 min-w-0">
-            <Label>Назначение платежа</Label>
+            <Label>Комментарий</Label>
             <Textarea
               value={paymentPurpose}
               onChange={(e) => setPaymentPurpose(e.target.value)}
-              placeholder="Текст назначения..."
+              placeholder="Текст комментария..."
               rows={4}
               className="min-h-[100px] resize-y"
             />
           </div>
         </div>
+        {initial && <BusinessDocuments owner="charge" ownerId={initial.id} />}
         {initial && (
           <EntityActivityHistory entityType="Charge" entityId={initial.id} />
         )}

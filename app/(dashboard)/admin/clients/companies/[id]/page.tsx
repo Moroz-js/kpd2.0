@@ -14,7 +14,7 @@ export default async function AdminCompanyCabinet({ params, searchParams }: {
   const [{ id }, query] = await Promise.all([params, searchParams]);
   const preview = query.view === "guest";
   const tab = cabinetTab(query.tab, !preview);
-  const data = await readCompanyCabinet(id, preview ? "preview" : "staff", Number(query.year), { tab });
+  const data = await readCompanyCabinet(id, preview ? "preview" : "staff", Number(query.year), { tab, query });
   if (!data) notFound();
   return <CompanyCabinet data={data} adminCompanyId={id} preview={preview} tab={tab} />;
 }

@@ -27,6 +27,19 @@ console.log("[prisma] db push →", migrationUrl.split("@")[1]?.split("?")[0] ??
 
 execSync("node scripts/set-prisma-provider.mjs", { stdio: "inherit", cwd: root, env: process.env });
 
+// Prisma flags every new unique index on a populated table as possible data loss.
+// Add only the nullable column and index atomically, preserving all other safety checks.
+execSync("npx prisma db execute --stdin --schema prisma/schema.prisma", {
+  cwd: root, env: { ...process.env, DATABASE_URL: migrationUrl },
+  input: `DO $$
+    BEGIN
+      IF to_regclass('public.companies') IS NOT NULL THEN
+        ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "slug" TEXT;
+        CREATE UNIQUE INDEX IF NOT EXISTS "companies_slug_key" ON "companies" ("slug");
+      END IF;
+    END $$;`,
+});
+
 execSync("npx prisma db push", {
   stdio: "inherit",
   cwd: root,

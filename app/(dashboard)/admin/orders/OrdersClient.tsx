@@ -8,6 +8,7 @@ import { Plus, Pencil, Archive, ArchiveRestore } from "lucide-react";
 import { PageHeader } from "@/components/ui-custom/PageHeader";
 import { MultiSelectFilter } from "@/components/ui-custom/MultiSelectFilter";
 import { FilterResetButton } from "@/components/ui-custom/FilterResetButton";
+import { BusinessDocuments, DocumentCount } from "@/components/BusinessDocuments";
 import { EntityActivityHistory } from "@/components/ui-custom/EntityActivityHistory";
 import { StatusBadge } from "@/components/ui-custom/StatusBadge";
 import { ConfirmDialog } from "@/components/ui-custom/ConfirmDialog";
@@ -53,6 +54,7 @@ type Row = {
   clientId: string | null;
   clientName: string | null;
   company: string | null;
+  documentCount: number;
   hasUnpaidCharges: boolean;
   createdAt: string;
 };
@@ -296,19 +298,20 @@ export function OrdersClient() {
               >
                 Статус
               </SortableHead>
+              <TableHead>Документы</TableHead>
               <TableHead className={stickyActionsHead} />
             </TableRow>
           </TableHeader>
           <TableBody>
             {isLoading ? (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-neutral-500 py-8">
+                <TableCell colSpan={8} className="text-center text-neutral-500 py-8">
                   Загрузка...
                 </TableCell>
               </TableRow>
             ) : rows.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={7} className="text-center text-neutral-500 py-8">
+                <TableCell colSpan={8} className="text-center text-neutral-500 py-8">
                   Нет заказов
                 </TableCell>
               </TableRow>
@@ -330,6 +333,7 @@ export function OrdersClient() {
                   <TableCell>
                     <StatusBadge dict={ENTITY_STATUSES} value={r.status} />
                   </TableCell>
+                  <TableCell><DocumentCount owner="order" ownerId={r.id} number={r.orderNumber} count={r.documentCount} /></TableCell>
                   <TableCell className={cn(stickyActionsCell, r.status === "archived" && "bg-neutral-100 text-neutral-400")}>
                     <div className={stickyActionsInner}>
                       <Button size="sm" variant="ghost" onClick={() => setEditing(r)} title="Редактировать">
@@ -363,7 +367,7 @@ export function OrdersClient() {
         </Table>
 
       {editing && projects && (
-        <OrderEditDialog
+        <OrderEditDialog key={editing === "new" ? "new" : editing.id}
           row={editing === "new" ? null : editing}
           projects={projects}
           onClose={() => setEditing(null)}
@@ -419,12 +423,6 @@ function OrderEditDialog({
   const [contractNumber, setContractNumber] = React.useState(row?.contractNumber ?? "");
   const [submitting, setSubmitting] = React.useState(false);
 
-  React.useEffect(() => {
-    setDescription(row?.description ?? "");
-    setProjectId(row?.projectId ?? "");
-    setContractNumber(row?.contractNumber ?? "");
-  }, [row]);
-
   const activeProjects = sortByNameRu(
     projects.filter((p) => p.status === "active" || p.id === row?.projectId)
   );
@@ -458,7 +456,7 @@ function OrderEditDialog({
 
   return (
     <Dialog open onOpenChange={(o) => !o && onClose()}>
-      <DialogContent>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-2xl">
         <DialogHeader>
           <DialogTitle>{row ? `Редактировать заказ №${row.orderNumber}` : "Новый заказ"}</DialogTitle>
         </DialogHeader>
@@ -502,6 +500,7 @@ function OrderEditDialog({
               Номер заказа будет назначен автоматически (следующий после максимального; стартовый — 3000).
             </div>
           )}
+          {row && <BusinessDocuments owner="order" ownerId={row.id} />}
           {row && (
             <EntityActivityHistory entityType="Order" entityId={row.id} />
           )}

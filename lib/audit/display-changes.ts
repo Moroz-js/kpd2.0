@@ -92,6 +92,8 @@ const FIELD_LABELS: Record<string, string> = {
   chargeMatch: "Начисление",
   isInternalTransfer: "Внутренний перевод",
   workDescription: "Описание работы",
+  showInCabinet: "Отображается у клиента",
+  document: "Документ",
   paymentPurpose: "Назначение платежа",
   paymentProbability: "Вероятность оплаты",
   paymentOrder: "Платёжное поручение",

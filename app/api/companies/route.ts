@@ -1,4 +1,4 @@
-import { z } from "zod";
+import { companyInput } from "@/lib/company-input";
 import { getSessionUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { forbidden, isAdmin, unauthorized } from "@/lib/permissions";
@@ -16,16 +16,14 @@ export async function GET(req: Request) {
   return Response.json(await listCompanies());
 }
 
-const schema = z.object({ name: z.string().trim().min(1).max(200) });
-
 export async function POST(req: Request) {
   const user = await getSessionUser();
   if (!user) return unauthorized();
   if (!isAdmin(user)) return forbidden();
-  const result = schema.safeParse(await req.json().catch(() => null));
-  if (!result.success) return Response.json({ error: "Укажите название компании" }, { status: 400 });
+  const result = companyInput.safeParse(await req.json().catch(() => null));
+  if (!result.success) return Response.json({ error: result.error.issues[0].message }, { status: 400 });
   try {
-    return Response.json(await createCompany(result.data.name), { status: 201 });
+    return Response.json(await createCompany(result.data.name, result.data.slug), { status: 201 });
   } catch (e) {
     return companyErrorResponse(e, "Компания с таким названием уже существует");
   }

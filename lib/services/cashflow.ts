@@ -105,15 +105,16 @@ type CashflowQueryDb = CashflowExpenseDb & Pick<PrismaClient,
 
 export { cashflowWeekYear };
 
-export async function loadCashflowExpenseInputs(db: CashflowExpenseDb) {
-  const expense = { projectId: true, executorId: true, amount: true, workStatus: true, plannedPayAt: true, paidAt: true } as const;
+export async function loadCashflowExpenseInputs(db: CashflowExpenseDb, projectIds?: string[]) {
+  const where = projectIds ? { projectId: { in: projectIds } } : undefined;
+  const expense = { workTypeId: true, projectId: true, executorId: true, amount: true, workStatus: true, plannedPayAt: true, paidAt: true } as const;
   const [works, otherExpenses, planLines, projects, clients, executors] = await Promise.all([
-    db.work.findMany({ select: expense }),
-    db.otherExpense.findMany({ select: expense }),
-    db.spendingPlanLine.findMany({ select: { year: true, projectId: true, executorId: true, week: true, amount: true } }),
-    db.project.findMany({ select: { id: true, name: true, shortName: true, type: true, status: true, clientId: true } }),
-    db.client.findMany({ select: { id: true, company: true, department: true } }),
-    db.executor.findMany({ select: { id: true, companyStatus: true } }),
+    db.work.findMany({ where, select: expense }),
+    db.otherExpense.findMany({ where, select: expense }),
+    db.spendingPlanLine.findMany({ where, select: { workTypeId: true, year: true, projectId: true, executorId: true, week: true, amount: true } }),
+    projectIds ? [] : db.project.findMany({ select: { id: true, name: true, shortName: true, type: true, status: true, clientId: true } }),
+    projectIds ? [] : db.client.findMany({ select: { id: true, company: true, department: true } }),
+    projectIds ? [] : db.executor.findMany({ select: { id: true, companyStatus: true } }),
   ]);
   return { works, otherExpenses, planLines, ...cashflowProjectCatalog(projects, clients, executors) };
 }

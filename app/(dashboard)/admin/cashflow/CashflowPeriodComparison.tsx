@@ -10,7 +10,7 @@ import { cashflowChargeWeekKey, compareCashflowWeeks, type CashflowWeek } from "
 import { cashflowDifference, cashflowPeriodWeeks, compareCashflowPeriod } from "@/lib/cashflow-period-comparison";
 import { moscowDateKey } from "@/lib/iso-weeks";
 import { cn } from "@/lib/utils";
-import { CashflowComparisonCells, type ChartSeries } from "./CashflowWeekComparison";
+import { ComparisonProjectRow, CashflowComparisonCells, type ChartSeries } from "./CashflowWeekComparison";
 
 const METRICS = [
   { key: "balanceStartDP", label: "Баланс на начало" },
@@ -132,7 +132,8 @@ export function CashflowPeriodComparison({ weeks, current, seriesA, seriesB, pro
                   <tr className="border-b">
                     <th scope="row" className="px-2 py-2 text-left font-medium">
                       {key === "expenseDP" ? (
-                        <button type="button" aria-expanded={expanded} className="flex items-center gap-1.5 text-left hover:underline"
+                        <button type="button" aria-expanded={expanded} title="За прошедшие недели учитываются только оплаченные работы, с текущей недели каждого снимка — план ДП."
+                          className="flex items-center gap-1.5 text-left hover:underline"
                           onClick={() => setExpanded((previous) => !previous)}>
                           <Chevron aria-hidden="true" className="size-4 shrink-0" />{label}
                         </button>
@@ -140,21 +141,14 @@ export function CashflowPeriodComparison({ weeks, current, seriesA, seriesB, pro
                         <Link href={chargesHref} prefetch={false} onNavigate={onClose} className={linkClass}>{label}</Link>
                       ) : label}
                     </th>
-                    <CashflowComparisonCells a={a[key]} b={b[key]} difference={cashflowDifference(a[key], b[key])} expense={key === "expenseDP"} />
+                    <CashflowComparisonCells a={a[key]} b={b[key]} difference={cashflowDifference(a[key], b[key])} expense={key === "expenseDP"} wholeRubles />
                   </tr>
                 </Fragment>
               ))}
             </thead>
             {expanded && (
               <tbody>
-                {projects.map(({ id, name, expenseA, expenseB, difference }) => (
-                  <tr key={id} className="border-b">
-                    <th scope="row" className="py-2 pl-7 pr-2 text-left font-normal">
-                      <Link href={{ pathname: `/admin/projects/${id}`, query }} prefetch={false} onNavigate={onClose} className={linkClass}>{name}</Link>
-                    </th>
-                    <CashflowComparisonCells a={expenseA} b={expenseB} difference={difference} expense />
-                  </tr>
-                ))}
+                {projects.map((project) => <ComparisonProjectRow key={project.id} project={project} query={query} onClose={onClose} wholeRubles />)}
                 {projects.length === 0 && (
                   <tr><td colSpan={4} className="px-2 py-3 text-center text-muted-foreground">Нет расходов за выбранный период</td></tr>
                 )}

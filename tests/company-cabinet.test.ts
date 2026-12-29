@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
-  actualMonthCount, buildCabinetTrend, buildCabinetYear, cabinetRunningTotal, cabinetTab,
-  cabinetTotals, defaultChargeMonth, resolveChargePlacement, type CabinetCharge,
+  actualMonthCount, buildCabinetTrend, buildCabinetYear, cabinetMonthAmount, pastMonthCount, cabinetTab,
+  cabinetRunningTotal, cabinetTotals, defaultChargeMonth, resolveChargePlacement, type CabinetCharge,
 } from "@/lib/company-cabinet";
 
 const groups = [{ id: "core", included: true }, { id: "excluded", included: false }];
@@ -55,6 +55,28 @@ describe("сводка кабинета", () => {
     expect(cabinetTotals(buildCabinetYear(2027, groups, charges).main, 0)).toMatchObject({ plan: 400, fact: 0 });
   });
 
+  it("восстанавливает накопительный итог основного блока, включая месяцы без оплат", () => {
+    const { main } = buildCabinetYear(2026, groups, [
+      charge(10300000, "2026-01"), charge(6600000, "2026-02"), charge(12000, "2026-02", "paid", "excluded"),
+      charge(5000, "2026-02", "planned"), charge(1000, "2026-04", "planned"),
+    ]);
+    expect(cabinetRunningTotal(main, 3).slice(0, 4)).toEqual([10300000, 16900000, 16900000, 16901000]);
+  });
+
+  it("сводит суммы группы, блока, накопительной строки и графика при неоплаченном счёте", () => {
+    const { main, groupRows } = buildCabinetYear(2026, groups, [
+      charge(100, "2026-05"), charge(20, "2026-05", "to_pay"),
+      charge(50, "2026-06", "planned"), charge(30, "2026-07", "planned"),
+    ]);
+    const past = pastMonthCount(2026, "2026-06");
+    for (const months of [main, groupRows.get("core")!.months]) {
+      expect(months.map((m, i) => cabinetMonthAmount(m, i + 1, past)).slice(4, 7)).toEqual([100, 50, 30]);
+    }
+    const totals = cabinetRunningTotal(main, past);
+    expect(totals.slice(4, 7)).toEqual([100, 150, 180]);
+    expect(buildCabinetTrend(main, past).map((point) => point.paid ?? point.projection)).toEqual(totals);
+  });
+
   it("включает начисления без группы в основной блок до назначения группы", () => {
     const paid = charge(200, "2026-07", "paid", null);
     const planned = charge(40, "2026-08", "planned", null);
@@ -70,20 +92,39 @@ describe("сводка кабинета", () => {
     expect(cabinetTotals(assigned.excluded, 7)).toMatchObject({ plan: 40, fact: 0 });
   });
 
-  it("использует нарастающий оплаченный итог до текущего месяца и плановый — после", () => {
-    expect(cabinetRunningTotal(main, 7)).toEqual([100, 100, 100, 100, 100, 100, 220, 290, 290, 370, 370, 570]);
+  it("показывает оплаты за прошедшие месяцы и весь план начиная с текущего", () => {
+    const past = pastMonthCount(2026, "2026-06");
+    expect(past).toBe(5);
+    expect(main.map((m, i) => cabinetMonthAmount(m, i + 1, past))).toEqual([100, 0, 0, 0, 0, 50, 120, 0, 0, 80, 0, 200]);
+    expect(buildCabinetTrend(main, past).map((p) => p.paid ?? p.projection))
+      .toEqual([100, 100, 100, 100, 100, 150, 270, 270, 270, 350, 350, 550]);
   });
 
-  it("строит проекцию до декабря и ищет пересечение факта с планом с января", () => {
-    const current = buildCabinetTrend(main, 7, 250);
-    expect(current.points[6]).toMatchObject({ paid: 220, projection: 220 });
-    expect(current.points.at(-1)).toMatchObject({ paid: null, projection: 570 });
-    expect(current.intersection).toBeNull();
-    const historical = buildCabinetTrend(main, 12, 250);
-    expect(historical.intersection).toBeCloseTo(9.375);
-    expect(historical.points.at(-1)?.projection).toBeNull();
-    expect(buildCabinetTrend(main, 12, 100).intersection).toBe(1);
-    expect(buildCabinetTrend(main, 7, 160).intersection).toBe(6.5);
+  it("прибавляет план июня к сумме оплат за январь–май без двойного учёта", () => {
+    const { main } = buildCabinetYear(2026, groups, [
+      charge(19173000, "2026-05"), charge(185000, "2026-05", "to_pay"),
+      charge(157000, "2026-06"), charge(4000000, "2026-06", "planned"), charge(3613000, "2026-07", "planned"),
+    ]);
+    const points = buildCabinetTrend(main, pastMonthCount(2026, "2026-06"));
+    expect(points[4]).toEqual({ month: 5, paid: 19173000, projection: 19173000 });
+    expect(points[5]).toEqual({ month: 6, paid: null, projection: 23330000 });
+    expect(points[6].projection).toBe(26943000);
+    expect(cabinetTotals(main, 6).fact).toBe(19330000);
+  });
+
+  it("сохраняет точку января и корректно проводит границу в декабре, прошлом и будущем годах", () => {
+    for (const date of ["2026-01", "2025-01"]) {
+      const future = buildCabinetTrend(main, pastMonthCount(2026, date));
+      expect(future.every((p) => p.paid === null)).toBe(true);
+      expect(future[0].projection).toBe(120);
+      expect(future.at(-1)?.projection).toBe(570);
+    }
+    const december = buildCabinetTrend(main, pastMonthCount(2026, "2026-12"));
+    expect(december[10]).toMatchObject({ paid: 300, projection: 300 });
+    expect(december[11]).toMatchObject({ paid: null, projection: 500 });
+    const past = buildCabinetTrend(main, pastMonthCount(2026, "2027-01"));
+    expect(past.every((p) => p.projection === null)).toBe(true);
+    expect(past.at(-1)?.paid).toBe(300);
   });
 
   it("не открывает настройки через параметр вкладки у гостя и в предпросмотре", () => {

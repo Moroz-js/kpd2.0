@@ -127,18 +127,19 @@ function resolveValue(
 
 function changesToDisplay(
   obj: ChangeObj,
+  entityType: string | undefined,
   maps: Partial<Record<ResolverKey, Record<string, string>>>
 ): DisplayChange[] {
   return Object.entries(obj).map(([field, val]) => ({
     field,
-    fieldLabel: formatFieldLabel(field),
+    fieldLabel: entityType === "Charge" && field === "paymentPurpose" ? "Комментарий" : formatFieldLabel(field),
     from: resolveValue(val?.from, field, maps),
     to: resolveValue(val?.to, field, maps),
   }));
 }
 
 export async function resolveDisplayChangesForItems(
-  items: { changes: string | null }[]
+  items: { changes: string | null; entityType?: string }[]
 ): Promise<DisplayChange[][]> {
   const parsed = items.map((item) => {
     if (!item.changes) return null;
@@ -153,5 +154,5 @@ export async function resolveDisplayChangesForItems(
     parsed.filter((obj): obj is ChangeObj => obj !== null)
   );
 
-  return parsed.map((obj) => (obj ? changesToDisplay(obj, maps) : []));
+  return parsed.map((obj, i) => (obj ? changesToDisplay(obj, items[i].entityType, maps) : []));
 }

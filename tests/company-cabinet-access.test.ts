@@ -17,6 +17,7 @@ const { session, db } = vi.hoisted(() => ({
     $transaction: vi.fn(),
   },
 }));
+vi.mock("@/lib/services/cabinet-expenses", () => ({ cabinetExpenses: () => null }));
 vi.mock("next-auth", () => ({ default: () => ({ auth: session }) }));
 vi.mock("@/lib/db", () => ({ prisma: db }));
 
@@ -26,7 +27,7 @@ const clientScope = { companyId, company: "Первая компания" };
 const project = { id: "p1", name: "Проект компании", shortName: "Проект", status: "archived", number: "ПК.1", companyGroups: [{ groupId: "g1" }] };
 const storedCharge = {
   id: "charge", chargeNumber: "Н001", amount: 30, status: "paid",
-  invoiceNumber: "INV-001", paidAt: new Date("2026-07-31"), paidPlanAt: null, paymentPurpose: "Внутренняя информация",
+  invoiceNumber: "INV-001", paidAt: new Date("2026-07-31"), paidPlanAt: null, paymentPurpose: "Комментарий клиенту",
   order: { orderNumber: "Внутренний заказ", projectId: project.id }, companyOverrides: [],
 };
 
@@ -117,7 +118,8 @@ describe("DTO кабинета", () => {
     } }));
     expect(db.project.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { client: clientScope } }));
     expect(db.charge.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { order: { project: { client: clientScope } } } }));
-    expect(db.charge.findMany.mock.calls[0][0].select).not.toHaveProperty("paymentPurpose");
+    expect(db.charge.findMany.mock.calls[0][0].select).toMatchObject({ paymentPurpose: true, attachments: { where: { ready: true, visible: true } } });
+    expect(data?.invoices[0].paymentPurpose).toBe(storedCharge.paymentPurpose);
     expect(db.work.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { project: { client: clientScope }, executionYear: 2026 } }));
     expect(db.otherExpense.findMany).toHaveBeenCalledWith(expect.objectContaining({ where: { project: { client: clientScope }, executionYear: 2026 } }));
     expect(db.companyGuest.findMany).not.toHaveBeenCalled();
@@ -130,7 +132,7 @@ describe("DTO кабинета", () => {
 
   it("сохраняет те же суммы в виде сотрудника, добавляя только данные для настроек и деталей", async () => {
     const staff = await readCompanyCabinet(companyId, "staff", 2026, { now });
-    expect(staff?.invoices[0].edit).toMatchObject({ paymentPurpose: storedCharge.paymentPurpose, orderNumber: storedCharge.order.orderNumber });
+    expect(staff?.invoices[0].edit).toMatchObject({ orderNumber: storedCharge.order.orderNumber });
     expect(staff?.settings?.guests[0].email).toBe("guest@example.test");
     expect(staff?.settings?.projects[0]).toMatchObject({ status: "archived", amount: 30 });
     expect(staff?.annual[0].main).toEqual({ plan: 30, fact: 30 });
@@ -150,7 +152,9 @@ describe("DTO кабинета", () => {
     expect(data?.invoices.map(({ id, groupId }) => [id, groupId])).toEqual([["charge", "g1"], ["ungrouped", null]]);
     expect(data?.selected?.amount).toBeNull();
     expect(data?.selected?.main[6]).toEqual({ plan: 45, paid: 45, count: 2 });
-    expect(data?.selected?.groups.map(({ id }) => id)).toEqual(["g1"]);
+    expect(data?.selected?.groups.map(({ id }) => id)).toEqual(["g1", ""]);
+    expect(data?.selected?.groups[1]).toMatchObject({ name: "Без группы", projects: [{ id: "p2" }] });
+    expect(data?.selected?.groups[1].months[6].paid).toBe(15);
     expect(data?.settings?.projects.find(({ id }) => id === ungrouped.id)?.amount).toBe(15);
   });
 
@@ -179,5 +183,45 @@ describe("DTO кабинета", () => {
     const data = await readCompanyCabinet(companyId, "guest", NaN, { tab: "invoices", now });
 
     expect(data).toMatchObject({ year: null, selected: null, invoices: [{ id: "charge", month: null }] });
+  });
+});
+
+describe("KD-406 — фильтры сводки", () => {
+  it("сохраняет выбор проекта в его группах и очищает в несовместимой группе", async () => {
+    db.companyGroup.findMany.mockResolvedValue([
+      { id: "g1", name: "Медиа", included: true }, { id: "g2", name: "Видео", included: true },
+    ]);
+    db.project.findMany.mockResolvedValue([project, { ...project, id: "p2", companyGroups: [{ groupId: "g2" }] }]);
+    const same = await readCompanyCabinet(companyId, "guest", 2026, { now, query: { project: "p1", group: "g1" } });
+    expect(same?.filters).toMatchObject({ project: "p1", projectGroups: ["g1"] });
+    expect(same?.annual[0].groups).toEqual({ g1: { plan: 30, fact: 30 } });
+    const other = await readCompanyCabinet(companyId, "guest", 2026, { now, query: { project: "p1", group: "g2" } });
+    expect(other?.filters.project).toBeUndefined();
+    expect(other?.filters.projects.map((p) => p.id)).toEqual(["p2"]);
+    expect(other?.invoices).toEqual([]);
+  });
+
+  it("учитывает перенос счёта, пересчитывает год и не уменьшает план клиента или вкладку счетов", async () => {
+    db.companyGroup.findMany.mockResolvedValue([
+      { id: "g1", name: "Основной", included: true }, { id: "g2", name: "Прочее", included: false },
+    ]);
+    db.project.findMany.mockResolvedValue([project, { ...project, id: "p2" }]);
+    db.charge.findMany.mockResolvedValue([
+      storedCharge,
+      { ...storedCharge, id: "moved", amount: 8, companyOverrides: [{ groupId: "g2", month: "2026-06" }] },
+      { ...storedCharge, id: "another", amount: 50, order: { projectId: "p2" } },
+    ]);
+    const query = { group: "g2", project: "p1" };
+    const data = await readCompanyCabinet(companyId, "guest", 2026, { now, query });
+    expect(data?.filters.projects.map((p) => p.id)).toEqual(["p1"]);
+    expect(data?.filters.projectGroups).toEqual(["g1", "g2"]);
+    expect(data?.invoices[0].projectId).toBe("p1");
+    expect(data?.selected?.amount).toBe(100);
+    expect(data?.selected?.excluded[5].paid).toBe(8);
+    expect(data?.annual[0]).toEqual({ year: 2026, main: { plan: 0, fact: 0 }, excluded: { plan: 8, fact: 8 },
+      groups: { g2: { plan: 8, fact: 8 } } });
+    expect(data?.invoices.map((i) => i.id)).toEqual(["moved"]);
+    const invoices = await readCompanyCabinet(companyId, "guest", 2026, { now, query, tab: "invoices" });
+    expect(invoices?.invoices).toHaveLength(3);
   });
 });

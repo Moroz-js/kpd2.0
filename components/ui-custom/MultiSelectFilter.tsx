@@ -34,6 +34,8 @@ export type MultiSelectFilterProps = {
   options: MultiSelectOption[];
   value: string[];
   onChange: (value: string[]) => void;
+  /** По умолчанию выбраны все варианты, сброс восстанавливает этот выбор. */
+  resetToAll?: boolean;
   className?: string;
   /** Ширина popover (например, для длинных названий проектов). */
   popoverClassName?: string;
@@ -46,6 +48,7 @@ export function MultiSelectFilter({
   options,
   value,
   onChange,
+  resetToAll = false,
   className,
   popoverClassName,
   optionLabelClassName,
@@ -60,8 +63,9 @@ export function MultiSelectFilter({
     if (!next) setSearch("");
   }
 
+  const active = resetToAll ? value.length !== options.length : value.length > 0;
   const triggerLabel = (() => {
-    if (value.length === 0) return label;
+    if (value.length === 0 && !resetToAll) return label;
     if (value.length === 1) {
       const opt = options.find((o) => o.value === value[0]);
       // Пока опции не подгрузились — не светим сырой id (cuid)
@@ -84,9 +88,10 @@ export function MultiSelectFilter({
     onChange([...value, ...opts.filter((opt) => !valueSet.has(opt.value)).map((opt) => opt.value)]);
   }
 
-  function clear(e: React.MouseEvent) {
+  function clear(e: React.MouseEvent | React.KeyboardEvent) {
     e.stopPropagation();
-    onChange([]);
+    e.preventDefault();
+    onChange(resetToAll ? options.map((opt) => opt.value) : []);
   }
 
   const filtered = React.useMemo(() => {
@@ -125,16 +130,18 @@ export function MultiSelectFilter({
             size="sm"
             className={cn(
               "h-8 justify-between text-xs font-normal whitespace-nowrap",
-              value.length > 0 && "border-neutral-400 bg-neutral-50",
+              active && "border-neutral-400 bg-neutral-50",
               className
             )}
           >
             <span className="min-w-0 flex-1 truncate text-left">{triggerLabel}</span>
-            {value.length > 0 ? (
+            {active ? (
               <span
                 role="button"
                 tabIndex={0}
+                aria-label={`Сбросить фильтр «${label}»`}
                 onClick={clear}
+                onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") clear(e); }}
                 className="ml-1 -mr-1 shrink-0 rounded-sm p-0.5 hover:bg-neutral-200"
               >
                 <X className="h-3 w-3" />

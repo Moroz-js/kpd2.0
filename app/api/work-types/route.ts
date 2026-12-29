@@ -26,6 +26,7 @@ export async function GET(req: Request) {
 }
 
 const createSchema = z.object({
+  showInCabinet: z.boolean().optional(),
   name: z.string().min(1),
   segment: z.string().min(1, "Введите сегмент").max(120),
 });

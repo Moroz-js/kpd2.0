@@ -5,8 +5,9 @@ import Link from "next/link";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { Dialog, DialogContent, DialogTitle } from "@/components/ui/dialog";
 import type { CashflowWeekAmounts } from "@/lib/cashflow-balance";
+import { compareWorkTypes } from "@/lib/cashflow-period-comparison";
 import { cashflowChargeWeekKey } from "@/lib/cashflow-charge-filter";
-import { formatMoneyWhole } from "@/lib/format";
+import { formatMoney, formatMoneyWhole } from "@/lib/format";
 import type { buildCashflowChartData } from "@/lib/services/cashflow-chart";
 import { cn } from "@/lib/utils";
 
@@ -22,6 +23,8 @@ const METRICS = [
   { key: "income", label: "Начисления (факт + план)" },
   { key: "expenseDP", label: "Расходы (факт + план)" },
 ] as const;
+
+const comparisonExpenseHint = "До текущей недели каждого снимка учитываются все расходы из смет, с текущей недели — план ДП. В баланс компании за прошлые недели входят только оплаченные работы.";
 
 function dateHeading({ id, businessDate, cutoffAt }: ChartSeries["source"]) {
   if (id === "live") return "от тек. даты";
@@ -44,25 +47,59 @@ function readAmount(amounts: CashflowWeekAmounts | undefined, metric: keyof Cash
   return value != null && Number.isFinite(value) ? value : null;
 }
 
-export function CashflowComparisonCells({ a, b, difference, expense = false }: {
+export function CashflowComparisonCells({ a, b, difference, expense = false, wholeRubles = false }: {
   a: number | null;
   b: number | null;
   difference: number | null;
   expense?: boolean;
+  wholeRubles?: boolean;
 }) {
-  const roundedToZero = difference !== null && Math.abs(difference) < 0.5;
+  const showKopecks = expense && !wholeRubles;
+  const format = (amount: number | null) =>
+    showKopecks && amount !== null && !Number.isInteger(amount) ? formatMoney(amount) : formatMoneyWhole(amount);
+  const roundedToZero = difference !== null && Math.abs(difference) < (showKopecks ? 0.005 : 0.5);
   const worse = !roundedToZero && difference !== null && (expense ? difference > 0 : difference < 0);
   const sign = !roundedToZero && difference !== null && difference > 0 ? "+" : "";
   const cell = "whitespace-nowrap px-2 py-2 text-right tabular-nums";
   return (
     <>
-      <td className={cell}>{formatMoneyWhole(a)}</td>
-      <td className={cell}>{formatMoneyWhole(b)}</td>
+      <td className={cell}>{format(a)}</td>
+      <td className={cell}>{format(b)}</td>
       <td className={cn(cell, "font-medium", worse && "bg-red-50 text-red-700")}>
-        {sign}{formatMoneyWhole(roundedToZero ? 0 : difference)}
+        {sign}{format(roundedToZero ? 0 : difference)}
       </td>
     </>
   );
+}
+
+export function ComparisonProjectRow({ project, query, onClose, wholeRubles }: {
+  wholeRubles?: boolean;
+  project: ReturnType<typeof compareWorkTypes>[number] & { workTypes: ReturnType<typeof compareWorkTypes> };
+  query: Record<string, string>;
+  onClose: () => void;
+}) {
+  const [expanded, setExpanded] = React.useState(false);
+  const { id, name, expenseA, expenseB, difference, workTypes } = project;
+  const Chevron = expanded ? ChevronDown : ChevronRight;
+  return <>
+    <tr className="border-b">
+      <th scope="row" className="py-2 pl-6 pr-2 text-left font-normal">
+        <div className="flex items-start gap-1">
+          <button type="button" className="rounded p-0.5 hover:bg-neutral-100 disabled:invisible"
+            aria-label={name} aria-expanded={expanded} disabled={!workTypes.length} onClick={() => setExpanded(!expanded)}>
+            <Chevron className="size-4" />
+          </button>
+          <Link href={{ pathname: "/admin/projects/" + id, query }} prefetch={false} onNavigate={onClose}
+            className="underline underline-offset-2 hover:text-blue-700">{name}</Link>
+        </div>
+      </th>
+      <CashflowComparisonCells a={expenseA} b={expenseB} difference={difference} expense wholeRubles={wholeRubles} />
+    </tr>
+    {expanded && workTypes.map((type) => <tr key={type.id} className="border-b bg-neutral-50 text-xs">
+      <th scope="row" className="py-1.5 pl-14 pr-2 text-left font-normal">{type.name}</th>
+      <CashflowComparisonCells a={type.expenseA} b={type.expenseB} difference={type.difference} expense wholeRubles={wholeRubles} />
+    </tr>)}
+  </>;
 }
 
 export function CashflowWeekComparison({ week, seriesA, seriesB, projectId, onClose }: {
@@ -86,7 +123,7 @@ export function CashflowWeekComparison({ week, seriesA, seriesB, projectId, onCl
     const expenseB = readAmount(projectId === undefined ? b : right.summary, "expenseDP", right.index);
     if (name === undefined || (projectId === undefined && !expenseA && !expenseB)) return [];
     const difference = left.index < 0 || right.index < 0 ? null : (expenseB ?? 0) - (expenseA ?? 0);
-    return [{ id, name, expenseA, expenseB, difference }];
+    return [{ id, name, expenseA, expenseB, difference, workTypes: compareWorkTypes(a, b, [left.index], [right.index]) }];
   }).sort((a, b) =>
     Math.abs(b.difference ?? 0) - Math.abs(a.difference ?? 0) || a.name.localeCompare(b.name, "ru")
   );
@@ -121,7 +158,8 @@ export function CashflowWeekComparison({ week, seriesA, seriesB, projectId, onCl
                     onClick={expense ? () => setExpanded((open) => !open) : undefined}>
                     <th scope="row" className="px-2 py-2 text-left font-medium">
                       {expense ? (
-                        <button type="button" aria-expanded={expanded} className="flex items-center gap-1.5 text-left hover:underline">
+                        <button type="button" aria-expanded={expanded} title={comparisonExpenseHint}
+                          className="flex items-center gap-1.5 text-left hover:underline">
                           <Chevron aria-hidden="true" className="size-4 shrink-0" />{label}
                         </button>
                       ) : key === "income" ? (
@@ -137,19 +175,7 @@ export function CashflowWeekComparison({ week, seriesA, seriesB, projectId, onCl
             </thead>
             {expanded && (
               <tbody>
-                {projects.map(({ id, name, expenseA, expenseB, difference }) => (
-                  <tr key={id} className="border-b">
-                    <th scope="row" className="py-2 pl-7 pr-2 text-left font-normal">
-                      <Link
-                        href={{ pathname: `/admin/projects/${id}`, query }}
-                        prefetch={false}
-                        onNavigate={onClose}
-                        className="underline underline-offset-2 hover:text-blue-700"
-                      >{name}</Link>
-                    </th>
-                    <CashflowComparisonCells a={expenseA} b={expenseB} difference={difference} expense />
-                  </tr>
-                ))}
+                {projects.map((project) => <ComparisonProjectRow key={project.id} project={project} query={query} onClose={onClose} />)}
                 {projects.length === 0 && (
                   <tr><td colSpan={4} className="px-2 py-3 text-center text-muted-foreground">Расходов на эту неделю нет</td></tr>
                 )}

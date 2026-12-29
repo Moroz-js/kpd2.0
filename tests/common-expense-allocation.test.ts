@@ -156,6 +156,7 @@ describe("KD-404 — общепроектные расходы", () => {
     expect(Object.fromEntries(comparing.projects.map(({ id, expenseA }) => [id, expenseA])))
       .toEqual({ a: 30, book: 300, old: 90, sales: 40 });
     expect(comparing.projects.reduce((n, row) => n + (row.expenseA ?? 0), 0)).toBe(460);
+    expect(comparing.a.expenseDP).toBe(460);
     expect(compareCashflowPeriod(chart, chart, period, "book").a.expenseDP).toBe(300);
 
     const { buffer } = await buildCashflowComparisonExport(tables, range, asOf);

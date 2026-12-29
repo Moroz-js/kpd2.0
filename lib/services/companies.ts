@@ -15,7 +15,7 @@ export class CompanyError extends Error {
 export function companyErrorResponse(error: unknown, duplicateMessage = "Такое название уже используется") {
   if (error instanceof CompanyError) return Response.json({ error: error.message }, { status: error.status });
   if (error instanceof Prisma.PrismaClientKnownRequestError) {
-    if (error.code === "P2002") return Response.json({ error: duplicateMessage }, { status: 409 });
+    if (error.code === "P2002") return Response.json({ error: String(error.meta?.target).includes("slug") ? "Адрес кабинета уже занят" : duplicateMessage }, { status: 409 });
     if (error.code === "P2025") return Response.json({ error: "Запись не найдена" }, { status: 404 });
   }
   console.error("[companies] Не удалось сохранить изменения", error);
@@ -41,8 +41,8 @@ export async function listCompanies() {
   const [companies, paid] = await Promise.all([
     prisma.company.findMany({
       select: {
-        id: true, name: true, status: true, createdAt: true,
-      clients: { select: { id: true, company: true, name: true, department: true } },
+        id: true, name: true, slug: true, status: true, createdAt: true,
+        clients: { select: { id: true, company: true, name: true, department: true } },
         _count: { select: { guests: { where: { user: { isActive: true, role: COMPANY_GUEST_ROLE } } } } },
       },
       orderBy: { name: "asc" },
@@ -62,11 +62,11 @@ export async function listCompanies() {
       revenues.set(client.companyId, (revenues.get(client.companyId) ?? 0) + charge.amount);
     }
   }
-  return companies.map(({ id, name, status, createdAt, clients, _count }) => {
+  return companies.map(({ id, name, slug, status, createdAt, clients, _count }) => {
     const linkedClients = clients.filter((client) => client.company === name)
       .sort((a, b) => a.department.localeCompare(b.department, "ru") || a.name.localeCompare(b.name, "ru"));
     return {
-      id, name, status, createdAt: createdAt.toISOString(),
+      id, name, slug, status, createdAt: createdAt.toISOString(),
       departments: linkedClients.map((client) => client.department),
       clients: linkedClients.map(({ id, name, department }) => ({ id, name, department })),
       guests: status === "active" ? _count.guests : 0,
@@ -75,14 +75,14 @@ export async function listCompanies() {
   });
 }
 
-export function createCompany(name: string) {
+export function createCompany(name: string, slug: string) {
   return prisma.company.create({
-    data: { name, groups: { create: { name: MISC_COMPANY_GROUP, included: false, fixed: true } } },
+    data: { name, slug, groups: { create: { name: MISC_COMPANY_GROUP, included: false, fixed: true } } },
     select: { id: true, name: true },
   });
 }
 
-export async function updateCompany(id: string, patch: { name?: string; status?: "active" | "archived" }) {
+export async function updateCompany(id: string, patch: { name?: string; slug?: string; status?: "active" | "archived" }) {
   return prisma.$transaction(async (tx) => {
     const before = await tx.company.findUniqueOrThrow({ where: { id } });
     const company = await tx.company.update({ where: { id }, data: patch });

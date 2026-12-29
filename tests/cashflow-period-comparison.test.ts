@@ -1,3 +1,6 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CashflowComparisonCells } from "@/app/(dashboard)/admin/cashflow/CashflowWeekComparison";
 import { describe, expect, it } from "vitest";
 import { cashflowDifference, cashflowPeriodWeeks, compareCashflowPeriod } from "@/lib/cashflow-period-comparison";
 import { filterCashflowCharges, readCashflowChargeFilter } from "@/lib/cashflow-charge-filter";
@@ -87,5 +90,104 @@ describe("KD-405 — период кэшфлоу", () => {
     expect(chart.weeks[defaultIndex]).toMatchObject({ year: 2027, week: 1 });
     expect(chart.weeks[earlyCount]).toMatchObject({ year: 2026, week: 44 });
     expect(cashflowCurrentWeek(new Date("2026-12-31T21:00:00Z"))).toEqual({ year: 2026, week: 53 });
+  });
+});
+
+describe("KD-409 — расшифровка расходов по видам работ", () => {
+  it("показывает расходы и разницу за период в целых рублях без знака у нулевой разницы", () => {
+    const cells = (a: number, b: number) => renderToStaticMarkup(createElement(CashflowComparisonCells, {
+      a, b, difference: b - a, expense: true, wholeRubles: true,
+    })).replace(/<[^>]*>/g, " ").trim().split(/ +/);
+    expect(cells(0, 100.49)).toEqual(["0", "100", "+100"]);
+    expect(cells(0, 100.50)).toEqual(["0", "101", "+101"]);
+    expect(cells(200.98, 100)).toEqual(["201", "100", "-101"]);
+    expect(cells(100, 100.01)).toEqual(["100", "100", "0"]);
+    expect(cells(100.01, 100)).toEqual(["100", "100", "0"]);
+  });
+
+  it("сохраняет копейки расходов и разницы в отдельном сравнении недели", () => {
+    const cells = (a: number, b: number) => renderToStaticMarkup(createElement(CashflowComparisonCells, {
+      a, b, difference: b - a, expense: true,
+    })).replace(/<[^>]*>/g, " ").trim().split(/ +/);
+    expect(cells(0, 100.49)).toEqual(["0", "100,49", "+100,49"]);
+    expect(cells(0, 200.98)).toEqual(["0", "200,98", "+200,98"]);
+    expect(cells(100, 100.01)).toEqual(["100", "100,01", "+0,01"]);
+  });
+
+  it("для нового проекта при фильтрации берёт ноль расходов только при доступном периоде", () => {
+    const a = buildCashflowChartData({ Project: [] }, range, asOfA, true);
+    const b = buildCashflowChartData({
+      Project: [tables.Project[0]],
+      Work: ["x", "y"].map((workTypeId) => ({ ...tables.Work[0], workTypeId, amount: 100.49 })),
+    }, range, asOfB, true);
+    for (const [left, right] of [[a, b], [b, a]]) {
+      const all = compareCashflowPeriod(left, right, period);
+      const filtered = compareCashflowPeriod(left, right, period, "p");
+      expect(filtered.projects).toEqual(all.projects);
+      expect(filtered.a.expenseDP).toBe(all.a.expenseDP);
+      expect(filtered.b.expenseDP).toBe(all.b.expenseDP);
+      const row = filtered.projects[0];
+      expect(row.difference).toBe(left === a ? 200.98 : -200.98);
+      expect(row.workTypes.reduce((total, t) => total + t.difference!, 0)).toBe(row.difference);
+    }
+    const missing = compareCashflowPeriod({ ...a, weeks: [] }, b, period, "p");
+    expect(missing.a.expenseDP).toBeNull();
+    expect(missing.projects[0].difference).toBeNull();
+    expect(missing.projects[0].workTypes[0].difference).toBeNull();
+  });
+
+  it("за прошлые недели периода берёт только оплаченные работы во всех строках, сохраняя отдельное сравнение недели", () => {
+    const plannedPayAt = "2026-06-03T08:00:00Z";
+    const input = {
+      Project: [tables.Project[0]],
+      WorkType: [{ id: "v", name: "Видео" }, { id: "t", name: "Текст" }, { id: "o", name: "Прочие" }],
+      Work: [
+        { projectId: "p", workTypeId: "v", workStatus: "paid", paidAt: plannedPayAt, amount: 600 },
+        { projectId: "p", workTypeId: "t", workStatus: "checked", plannedPayAt, amount: 400 },
+      ],
+      OtherExpense: [{ projectId: "p", workTypeId: "o", workStatus: "submitted", plannedPayAt, amount: 125 }],
+      SpendingPlanLine: [
+        { projectId: "p", workTypeId: "v", year: 2026, week: 23, amount: 950 },
+        { projectId: "p", workTypeId: "v", year: 2026, week: 24, amount: 200 },
+      ],
+    };
+    const june = { fromYear: 2026, fromMonth: 6, toYear: 2026, toMonth: 6 };
+    const [a, b] = ["2026-06-03", "2026-06-12"].map((day) => buildCashflowChartData(input, june, new Date(day), true));
+    const weeks = [{ year: 2026, week: 23 }, { year: 2026, week: 24 }];
+    const result = compareCashflowPeriod(a, b, weeks);
+    expect([result.a.expenseDP, result.b.expenseDP]).toEqual([1150, 800]);
+    expect(result.projects[0]).toMatchObject({ expenseA: 1150, expenseB: 800, difference: -350 });
+    expect(result.projects[0].workTypes.map(({ name, difference }) => [name, difference]))
+      .toEqual([["Видео", -350]]);
+    const project = compareCashflowPeriod(a, b, [weeks[0]], "p").b;
+    expect(project.expenseDP).toBe(600);
+    expect(project.balanceEndDP).toBe(-600);
+    const i = b.weeks.findIndex(({ week }) => week === 23);
+    expect(b.comparison?.summary.expenseDP[i]).toBe(1125);
+    expect(b.periodComparison?.summary.expenseDP[i]).toBe(600);
+    expect(b.balanceEndDP).toEqual(buildCashflowChartData(input, june, new Date("2026-06-12"), false).balanceEndDP);
+  });
+
+  it("сравнивает факт и план по датам снимков, включая смену года и отсутствующие виды", () => {
+    const input = {
+      ...tables,
+      WorkType: [{ id: "video", name: "Видео" }, { id: "text", name: "Текст" }, { id: "unknown", name: "Пока не известен" }],
+      Work: [{ ...tables.Work[0], workTypeId: "video", paidAt: dates[1], amount: 30 }],
+      OtherExpense: [{ ...tables.Work[0], workTypeId: "text", amount: 15 }],
+      SpendingPlanLine: [
+        { ...tables.SpendingPlanLine[0], workTypeId: "unknown" },
+        { ...tables.SpendingPlanLine[0], workTypeId: "video", year: 2027, week: 1, amount: 40 },
+      ],
+    };
+    const [a, b] = [asOfA, asOfB].map((asOf) => buildCashflowChartData(input, range, asOf, true));
+    const result = compareCashflowPeriod(a, b, period).projects[0];
+    expect(result.workTypes.map((t) => [t.name, t.expenseA, t.expenseB, t.difference])).toEqual([
+      ["Видео", 40, 70, 30], ["Текст", 15, 15, 0], ["Пока не известен", 50, 0, -50],
+    ]);
+    for (const key of ["expenseA", "expenseB"] as const) {
+      expect(result.workTypes.reduce((sum, row) => sum + row[key]!, 0)).toBe(result[key]);
+    }
+    expect(compareCashflowPeriod(a, b, [period[1]]).projects[0].workTypes.map((x) => x.name))
+      .toEqual(["Видео", "Пока не известен"]);
   });
 });
