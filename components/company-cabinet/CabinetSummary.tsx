@@ -77,7 +77,7 @@ export function CabinetSummary({ data }: { data: CompanyCabinetData }) {
       {filtered && <p className="text-xs">План на всю компанию, без фильтра по проектам</p>}
     </Tile>
     <Tile title="План КПД" value={rub(totals?.plan ?? null)}>
-      {diff !== null && <p className={cn("text-xs", diff > 0 ? "text-green-700" : diff < 0 ? "text-red-700" : "text-neutral-500")}>
+      {!filtered && diff !== null && <p className={cn("text-xs", diff > 0 ? "text-green-700" : diff < 0 ? "text-red-700" : "text-neutral-500")}>
         {diff > 0 && "+"}{rub(diff)} к плану {data.name}
       </p>}
     </Tile>
